@@ -168,7 +168,8 @@ Dependencies point strictly one way: `spec → math → substrate → cognition 
 ## Quality gates
 
 - Static gates (`pixi run gate:static`): PASS — `ruff check src/ tests/ scripts/` clean, `ast_purity.py` (`16 rules, 0 violations`), `check_attr_safety.py` (`0` violations across `90` files), `pii_gate.py --all` (`0` hits across `245` files including `CHANGELOG.md`).
-- Local test suite with PolDense-68M (`pixi run test` + `pixi run test:slow`): `565` fast passed + `19` slow passed = **`584 passed, 0 failed`**.
-- Hermetic CI-simulated suite without PolDense-68M (`-m "not slow and not requires_encoder"`): **`487 passed, 20 skipped, 77 deselected, 0 failed`**.
+- Local test suite with PolDense-68M (`pixi run test` + `pixi run test:slow`): `562` fast passed + `22` slow passed = **`584 passed, 0 failed`**.
+- Hermetic CI-simulated suite without PolDense-68M (`-m "not slow and not requires_encoder"`): **`504 tests, 484 passed, 20 skipped, 80 deselected, 0 failed`**.
 - Packaging & Doctor: `pixi run doctor` and `pixi run doctor:ci` (`100/100`), Python `3.14` wheel & sdist build configured in [ci.yml](.github/workflows/ci.yml).
-- CI on `release/*`: pending first push of `release/v4.0.0`.
+- Native C++23 kernels require a libstdc++ that ships `std::mdspan` (GCC `16` or newer). GCC `15.x` has no `<mdspan>` header, so `math/cpp23/stiefel_manifold.hpp` cannot compile and the whole SIMD/SoA path degrades to `lib is None`; the workspace pins `gxx_linux-64 >= 16` so CI runners get a matching toolchain. The non-blocking `C++23 Toolchain Diagnostics` step reports the compiler build, the header probes and the real loader result for every runner.
+- CI on `release/v4.0.0` at `a2e06a4`: **green** — Semantic & Cognitive Test Suite `504` tests, `0 failed`, `0 errors`, `20 skipped` in `319.8 s`; `cpp23 kernel loaded: True`; Hygiene, Security, Governance and Packaging jobs passed, CI Status Gate passed, `Publish GitHub Release` correctly skipped on a branch push.
