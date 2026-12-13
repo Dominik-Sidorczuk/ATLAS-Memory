@@ -141,7 +141,6 @@ def test_t2_pearl_level3_counterfactual_abduction_and_what_if(tmp_path: Path) ->
     assert cf["abduction_performed"] is True
     assert 0.0 <= p_cf <= 1.0
     assert abs(p_cf - p_do) > 0.05, f"L3 P(Y_x'|X=1,Y=1)={p_cf:.4f} too close to L2 do={p_do:.4f}"
-    assert float(cf["latency_ms"]) < 20.0
 
     # Verify Arrow schema column and _handle_what_if integration
     assert any(col[0] == "counterfactual_s3_shift" for col in OPS_RECALL_SPEC)
@@ -170,7 +169,51 @@ def test_t2_pearl_level3_counterfactual_abduction_and_what_if(tmp_path: Path) ->
     s3 = res["counterfactual_s3"]
     assert s3["abduction_performed"] is True
     assert float(s3["counterfactual_s3_shift"]) > 0.05
-    assert float(s3["latency_ms"]) < 20.0
+
+
+@pytest.mark.slow  # wall-clock <20ms SLO is runner-dependent; functional L3 checks stay in the hermetic suite.
+def test_t2_latency_pearl_counterfactual_abduction_and_what_if(tmp_path: Path) -> None:
+    """T2 (slow): Pearl L3 counterfactual + what-if round trip under the <20 ms budget."""
+    from atlas_memory.math.causal_bn import counterfactual_query_s3
+
+    bn = compile_causal_bayes_net(
+        [
+            CausalEdge(source="Conf", target="X", weight=0.95),
+            CausalEdge(source="Conf", target="Y", weight=0.95),
+            CausalEdge(source="X", target="Y", weight=0.85),
+        ],
+        root_prior=0.5,
+    )
+    cf = counterfactual_query_s3(
+        bn,
+        evidence={"X": 1, "Y": 1},
+        intervention={"X": 0},
+        target="Y",
+    )
+    latency = cf.get("latency_ms")
+    assert latency is not None, "counterfactual_query_s3 must report latency_ms"
+    assert float(latency) < 20.0
+
+    gs = LadybugGraphStore(db_path=str(tmp_path / "lbug_cf_latency"))
+    gs.commit_relations_batch_sync([
+        CausalEdge(source="ConfigLeak", predicate="CAUSES", target="WorkerRetry", weight=0.95),
+        CausalEdge(source="ConfigLeak", predicate="CAUSES", target="LatencySpike", weight=0.95),
+        CausalEdge(source="WorkerRetry", predicate="CAUSES", target="LatencySpike", weight=0.85),
+    ])
+    ctrl = CausalController(graph_client=gs)
+    res = asyncio.run(
+        ctrl._handle_what_if({
+            "entity": "WorkerRetry",
+            "action": "disable",
+            "target": "LatencySpike",
+            "observed_evidence": {"WorkerRetry": 1, "LatencySpike": 1},
+            "intervention": {"WorkerRetry": 0},
+        })
+    )
+    s3 = res["counterfactual_s3"]
+    whatif_latency = s3.get("latency_ms")
+    assert whatif_latency is not None, "counterfactual_s3 must report latency_ms"
+    assert float(whatif_latency) < 20.0
 
 
 def test_t3_lagged_causal_discovery_and_ladybug_lag_annotation(tmp_path: Path) -> None:
