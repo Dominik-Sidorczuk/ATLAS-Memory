@@ -20,6 +20,7 @@ from atlas_memory.substrate.graph_store import LadybugGraphStore
 from atlas_memory.telemetry.arrow_ring import OPS_RECALL_SPEC
 
 
+@pytest.mark.slow  # lie_step latency budget (<0.05ms) is hardware-specific; measured on reference workstations via `pixi run test:slow`.
 def test_t1_action_conditioned_lie_jepa_isometry_and_checkpoint(tmp_path: Path) -> None:
     """T1: Bilinear Omega(a) in so(32), unit-sphere Cayley rollout (<0.05ms/step), Δcos>0.05 & zst round-trip."""
     buf = JEPALatentBuffer(state_dim=32, action_dim=16, seed=42)

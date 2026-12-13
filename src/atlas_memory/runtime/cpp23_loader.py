@@ -21,6 +21,40 @@ CPP23_SO_PREFIX: str = "libatlas_sota2028_cpp23_"
 # The advisory flock file is hidden: `.cpp23_compile.lock` inside the cache directory, shared by pruning and publication.
 CPP23_CACHE_LOCK_NAME: str = ".cpp23_compile.lock"
 CPP23_CACHE_LOCK_TIMEOUT_S: float = 120.0
+# Full compiler stderr of the last failed build. COG log lines truncate `detail` to 240 chars,
+# which is not enough to diagnose a toolchain mismatch (e.g. a g++ without <mdspan>), so the
+# complete diagnostics are persisted next to the cache and exposed via `last_compile_diagnostics()`.
+CPP23_COMPILE_DIAG_NAME: str = ".cpp23_last_compile_error.txt"
+
+
+def _compiler_version(gpp_bin: str) -> str:
+    """Returns the compiler banner for diagnostics; never raises."""
+    try:
+        res = subprocess.run([gpp_bin, "--version"], capture_output=True, text=True, check=False, timeout=15)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"version unavailable: {exc}"
+    return (res.stdout or res.stderr or "").strip().splitlines()[0] if (res.stdout or res.stderr) else "version unknown"
+
+
+def _write_compile_diagnostics(out_so: Path, chunks: Sequence[str]) -> Path | None:
+    """Persists the full compiler diagnostics next to the build target; returns the path on success."""
+    diag_path = out_so.parent / CPP23_COMPILE_DIAG_NAME
+    try:
+        diag_path.write_text("\n".join(chunks) + "\n", encoding="utf-8")
+    except OSError as exc:
+        log_event("runtime.cpp23_loader", "DEBUG", "Cannot persist C++23 compile diagnostics: %s", exc)
+        return None
+    return diag_path
+
+
+def last_compile_diagnostics() -> str:
+    """Returns the full stderr of the last failed C++23 build (empty string when nothing was recorded)."""
+    diag_path = resolve_atlas_data_root() / "cache" / CPP23_COMPILE_DIAG_NAME
+    try:
+        return diag_path.read_text(encoding="utf-8") if diag_path.is_file() else ""
+    except OSError as exc:
+        log_event("runtime.cpp23_loader", "DEBUG", "Cannot read C++23 compile diagnostics: %s", exc)
+        return ""
 
 
 def _cpp23_dir() -> Path:
@@ -225,6 +259,7 @@ def compile_cpp23_shared_lib(
         if raw and raw not in candidates:
             candidates.append(raw)
     last_res: subprocess.CompletedProcess[str] | None = None
+    diag_chunks: list[str] = []
     for gpp_bin in candidates:
         cmd = [
             gpp_bin, "-std=c++23", "-O3", "-march=native",
@@ -247,8 +282,17 @@ def compile_cpp23_shared_lib(
         if res.returncode == 0 and out_so.is_file():
             return res
         log_event("runtime.cpp23_loader", "DEBUG", "C++23 compile failed with %s: %s", gpp_bin, res.stderr[:500])
+        diag_chunks.append(
+            f"=== compiler: {gpp_bin} ({_compiler_version(gpp_bin)}) ===\n"
+            f"command: {' '.join(cmd)}\n"
+            f"returncode: {res.returncode}\n"
+            f"stderr:\n{res.stderr or '(empty)'}\n"
+        )
     if last_res is None:
         raise RuntimeError("No C++23 compiler candidates available")
+    diag_path = _write_compile_diagnostics(out_so, diag_chunks)
+    if diag_path is not None:
+        log_event("runtime.cpp23_loader", "DEBUG", "Full C++23 compile diagnostics written to %s", diag_path)
     return last_res
 
 

@@ -165,6 +165,33 @@ jobs:
           pixi run python -m spacy download pl_core_news_sm
           pixi run python -m spacy download en_core_web_sm
 
+      - name: C++23 Toolchain Diagnostics (non-blocking)
+        continue-on-error: true
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          pixi run python - <<'PY'
+          import os, shutil, subprocess
+          from atlas_memory.runtime import cpp23_loader as L
+
+          print("CXX env:", os.environ.get("CXX"))
+          print("which g++:", shutil.which("g++"))
+          for cand in dict.fromkeys(c for c in (shutil.which("g++"), os.environ.get("CXX"), "/usr/bin/g++") if c):
+              print(f"  candidate {cand}: {L._compiler_version(cand)}")
+              probe = subprocess.run(
+                  [cand, "-std=c++23", "-fsyntax-only", "-x", "c++", "-"],
+                  input="#include <mdspan>\n#include <ranges>\nint main(){return 0;}\n",
+                  capture_output=True, text=True, check=False,
+              )
+              tail = (probe.stderr or "").strip().splitlines()
+              print(f"    mdspan/ranges probe rc={probe.returncode} last={tail[-1] if tail else ''}")
+          lib = L.ensure_loaded(force_recompile=True)
+          print("cpp23 kernel loaded:", lib is not None)
+          if lib is None:
+              print("---- FULL COMPILE DIAGNOSTICS ----")
+              print(L.last_compile_diagnostics() or "(no diagnostics recorded)")
+          PY
+
       - name: Run Hermetic Semantic Test Suite (not slow and not requires_encoder)
         env:
           PYTHONDONTWRITEBYTECODE: "1"

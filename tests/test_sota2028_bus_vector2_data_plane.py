@@ -217,6 +217,7 @@ def test_notears_and_sleep_arrow_data_plane(tmp_path: pathlib.Path) -> None:
         kv.close_sync()
 
 
+@pytest.mark.slow  # Latency bound (<15ms) is hardware-specific; measured on reference workstations via `pixi run test:slow`.
 def test_columnar_recall_micro_latency_sanity() -> None:
     cands = [
         {

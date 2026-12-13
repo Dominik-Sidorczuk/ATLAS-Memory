@@ -16,6 +16,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.ipc as pa_ipc
 import pyarrow.parquet as pq
+import pytest
 
 from atlas_memory.telemetry.arrow_ring import ENUM_COLUMN_KINDS, TABLE_SPECS, build_arrow_schema
 
@@ -177,6 +178,7 @@ def _child_cpu_seconds() -> float:
     return float(ru.ru_utime + ru.ru_stime)
 
 
+@pytest.mark.slow  # 15k pipeline runtime budget is hardware-specific; measured on reference workstations via `pixi run test:slow`.
 def test_t1_native_polars_multitable_15k_under_15s(tmp_path: Path) -> None:
     """T1: On 15,000 synthetic Arrow/Parquet rows (0 metrics.jsonl), `atlas_ds_cli.py run` finishes <15s and emits all 4 artifacts + 6 PNGs."""
     tel_dir = _write_synthetic_telemetry(tmp_path / "telemetry")
