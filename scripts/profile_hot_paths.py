@@ -25,9 +25,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
 
-from atlas_memory.core.models import ActionPlan, EpistemicSource, LatentState, MemoryRecord, PredictedTransition
-from atlas_memory.l1_working.trajectory_buffer import ArrowTrajectoryBuffer
-from atlas_memory.orchestrator import MemoryOrchestrator
+from atlas_memory.cognition.read_pipeline import should_retrieve_query  # noqa: E402
+from atlas_memory.cognition.render import estimate_tokens, pack_knapsack_01  # noqa: E402
+from atlas_memory.cognition.write_pipeline import MemoryOrchestrator  # noqa: E402
+from atlas_memory.spec.models import ActionPlan, EpistemicSource, LatentState, MemoryRecord, PredictedTransition  # noqa: E402
+from atlas_memory.substrate.checkpoints import ArrowTrajectoryBuffer  # noqa: E402
 
 
 def profile_hot_paths() -> Dict[str, Any]:
@@ -51,7 +53,7 @@ def profile_hot_paths() -> Dict[str, Any]:
     latencies_gate_us: List[float] = []
     for q in queries:
         t0 = time.perf_counter()
-        _ = orchestrator.should_retrieve(q)
+        _ = should_retrieve_query(q, canonicalizer=orchestrator.canonicalizer)
         t1 = time.perf_counter()
         latencies_gate_us.append((t1 - t0) * 1_000_000.0)
 
@@ -79,15 +81,26 @@ def profile_hot_paths() -> Dict[str, Any]:
         score = 0.5 + 0.5 * (i / 100.0)
         records.append((rec, score))
 
+    knapsack_cands = [
+        {
+            "subject": rec.subject,
+            "predicate": rec.predicate,
+            "object": rec.object,
+            "confidence": rec.confidence,
+            "source_type": rec.source_type.value,
+            "score": sc,
+        }
+        for rec, sc in records
+    ]
     t0 = time.perf_counter()
-    knapsack_res = orchestrator.apply_token_budget(records, max_tokens=1500, strategy="knapsack")
+    packed = pack_knapsack_01(knapsack_cands, budget=1500)
     t1 = time.perf_counter()
 
     results["knapsack_packing"] = {
         "input_facts_count": len(records),
-        "selected_facts_count": len(knapsack_res["selected_facts"]),
-        "budget_tokens": knapsack_res["budget_tokens"],
-        "estimated_tokens": knapsack_res["estimated_tokens"],
+        "selected_facts_count": len(packed),
+        "budget_tokens": 1500,
+        "estimated_tokens": sum(estimate_tokens(it) for it in packed),
         "execution_time_ms": round((t1 - t0) * 1000.0, 3),
     }
 
@@ -133,6 +146,16 @@ def profile_hot_paths() -> Dict[str, Any]:
 
 
 def main():
+    import argparse
+    parser = argparse.ArgumentParser(description="ATLAS Hot Path Profiler")
+    parser.add_argument(
+        "--out",
+        type=str,
+        default="/tmp/atlas_profiling_v24.json",
+        help="Output JSON report path",
+    )
+    args = parser.parse_args()
+
     print("=" * 80)
     print(f"{'⚡ ATLAS V24: HOT PATH PROFILER & BENCHMARK HARNESS':^80}")
     print("=" * 80)
@@ -140,13 +163,13 @@ def main():
     profile = profile_hot_paths()
     print(json.dumps(profile, indent=2))
 
-    # Save to baselines
-    out_path = REPO_ROOT / "docs" / "baselines" / "profiling_v24.json"
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(profile, f, indent=2)
 
     print("-" * 80)
-    print(f"✅ Profiling report successfully committed to: {out_path}")
+    print(f"✅ Profiling report saved to: {out_path}")
     print("=" * 80)
 
 

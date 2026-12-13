@@ -29,6 +29,10 @@ data/
 .loop_state/
 *.log
 
+# Internal docs & archival research packages (private, not published)
+docs/archive/
+docs/full_map_generated.md
+
 # Internal agent-workflow governance (private, not published)
 loop-internal/
 raports/
@@ -60,5 +64,7 @@ docs/calib/
 
 # V3.0 release hygiene: coding-agent internal files, sanitization artifacts
 .hermes/
+artifacts/*
+!artifacts/models_manifest.json
 scripts/sanitize_*.py
 scripts/purge_targets_*.json

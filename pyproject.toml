@@ -2,20 +2,20 @@
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[tool.hatch.metadata]
+allow-direct-references = true
+
 [project]
 name = "atlas-memory"
-version = "3.0.0"
-description = "ATLAS Memory — 4-Layer Memory Architecture (TTT + JEPA + Hybrid Knowledge + Sleep Consolidation) with CRDT Sync, SIMD Quantization, and Autonomous Skill Compilation"
+version = "4.0.0"
+description = "ATLAS Memory — 4-Layer Memory Architecture (TTT + JEPA + Hybrid Knowledge + Sleep Consolidation) with SIMD Quantization and Autonomous Skill Compilation"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.14,<3.15"
 authors = [
     { name = "Dominik Sidorczuk" }
 ]
-keywords = ["memory", "crdt", "agent", "llm", "mlops", "skill-compiler"]
+keywords = ["memory", "agent", "llm", "mlops", "skill-compiler", "rustworkx", "ladybug"]
 classifiers = [
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "License :: OSI Approved :: MIT License",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
@@ -23,21 +23,40 @@ classifiers = [
 dependencies = [
     # Modele danych, stan i walidacja
     "pydantic>=2.6.0",
-    "aiosqlite>=0.20.0",
-    "cryptography>=42.0.0",
-    
-    # Warstwa Obliczeniowa & Zero-Copy RAM
-    "numba>=0.59.0",             # Ultra-szybkie jądra JIT (AVX-512 / microsecond latency)
+    "msgspec>=0.22.0,<0.23",
+
+    # Warstwa Obliczeniowa & Zero-Copy RAM (SOTA 2028 Native Stack)
     "pyarrow>=15.0.0",           # Zero-Copy In-Memory Columnar Tables & Parquet I/O
+    "polars>=2.0.0,<3",          # Błyskawiczny silnik ramkowy Rust DataFrame
+    "duckdb>=1.2.0",             # C++ Vectorized OLAP for zero-copy queries on Parquet & Arrow
     "numpy>=1.26.0",
-    
+    "scipy>=1.12.0",             # Natywne transformacje naukowe i regresja
+    "scikit-learn>=1.6.0",       # V353: GMM-BIC, MinCovDet/LedoitWolf, IsotonicRegression w Ring 1/3
+    "statsmodels>=0.14.0",       # V353: BH-FDR multipletests, ADFuller/KPSS w Ring 1/3
+    "z3-solver>=4.13.0",         # V353 L4: Neuro-symboliczny arbitraż SMT i CTMS (Ring 1)
+    "pyagrum>=2.0.0",            # V353 L4: Pearl do()-calculus i Active OED (Ring 1)
+    "river>=0.22.0",             # V353 L4: Online drift ADWIN/PageHinkley O(1) (Ring 1)
+    "pot>=0.9.5",                # V353 L4: Transport optymalny Gromov-Wasserstein (Ring 1)
+    "simsimd>=5.9.0",            # C99 AVX-512 FP16/BF16/FMA wektorowe odległości i dywergencje
+    "blake3>=1.0.0",             # Rust SIMD cryptographic hashing (Merkle-tree AVX-512)
+    "zstandard>=0.23.0",         # C Zstd streaming compression for checkpoints
+    "uvloop>=0.21.0",            # C/libuv fast asyncio event loop
+    "httpx>=0.27.0",             # Asynchroniczny klient HTTP
+
     # Warstwa L2: Pamięć Hybrydowa, Wektory i Grafy
-    "qdrant-client>=1.9.0",      # Baza wektorowa (obsługuje tryb embedded/on-disk)
-    "fastembed>=0.3.0",          # Błyskawiczne lokalne embeddingi (ONNX Runtime)
-    "kuzu>=0.4.0",               # Wbudowana, dyskowa baza grafowa (Cypher query language)
-    "networkx>=3.2.0",           # Do analizy topologicznej podgrafów w pamięci
+    "usearch>=2.15.0",           # Natywny silnik wektorowy C++ SIMD HNSW
+    "onnxruntime>=1.21.0,<1.29", # Bezpośredni silnik ONNX (PolDense-68M)
+    "tokenizers>=0.15.0",        # Tokenizator HuggingFace / PolDense
+    "ladybug>=0.21.0",           # Sovereign Arrow Graph Lakehouse (LadybugDB)
+    "rustworkx>=0.18.1,<0.19",   # Natywny silnik grafowy C/Rust w RAM (PPR, CPoF)
     "spacy>=3.8.0",              # W2 OpenIE / morfologia PL+EN (POS, lematyzacja, zależności, NER — zero-torch)
-    "python-igraph>=1.0.0",      # W4 Natywny silnik C Personalized PageRank (HippoRAG 2)
+    "morfeusz2==1.99.15",        # Natywna analiza morfologiczna języka polskiego
+    "pl_core_news_sm @ https://github.com/explosion/spacy-models/releases/download/pl_core_news_sm-3.8.0/pl_core_news_sm-3.8.0-py3-none-any.whl",
+    "en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
+    "rapidfuzz>=3.14.6,<4",      # Błyskawiczny leksykalny fuzzy matching
+    "pyahocorasick>=2.3.1,<3",   # Błyskawiczne dopasowanie wielowzorcowe Aho-Corasick
+    "xxhash>=3.8.0",             # Błyskawiczne haszowanie deterministyczne 64-bit
+    "watchfiles>=1.2.0",         # Asynchroniczny monitor plików (MEMORY.md)
 
     # Podstawa Pamięci & Hot-Path Storage Backend: Mnemosyne Core & Hermes Bridge
     "mnemosyne-memory>=4.0.0b4", # Mnemosyne core (BEAM: SQLite + sqlite-vec + FTS5)
@@ -45,13 +64,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-hermes = [
-    "mnemosyne-memory>=4.0.0b4",
-    "mnemosyne-hermes>=0.7.4",
-]
-peft = [
-    "peft>=0.10.0",              # Opcjonalne: Zarządzanie mikro-adapterami LoRA (Weight Baking)
-]
 benchmark = [
     "datasets>=2.18.0",          # Opcjonalne: Ewaluacja datasetów BEAM (HuggingFace)
 ]
@@ -59,31 +71,28 @@ dev = [
     "pytest>=8.0.0",
     "pytest-asyncio>=0.23.0",
     "ruff>=0.4.0",
+    "basedpyright>=1.20.0",
 ]
 all = [
-    "peft>=0.10.0",
-    "datasets>=2.18.0",
-    "pytest>=8.0.0",
-    "pytest-asyncio>=0.23.0",
-    "ruff>=0.4.0",
+    "atlas-memory[benchmark,dev]",
 ]
 
-
-
 [project.scripts]
-atlas-daemon = "atlas_memory.server.atlas_daemon:main"
+atlas-daemon = "atlas_memory.runtime.daemon:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/atlas_memory"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 markers = [
     "benchmark: performance benchmarks",
+    "slow: heavy end-to-end contract suites (>6s each; excluded from default `pixi run test`)",
+    "requires_encoder: tests requiring local PolDense-68M ONNX model artifacts",
 ]
-addopts = "-m 'not benchmark'"
 
 [tool.ruff]
 line-length = 160
@@ -91,9 +100,18 @@ target-version = "py314"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B"]
-ignore = ["E501", "B008", "W293", "E402", "B027", "B017", "W291"]
+ignore = ["E501", "B008", "B027", "B017"]
 
-
+[tool.basedpyright]
+pythonVersion = "3.14"
+include = ["src/atlas_memory"]
+exclude = ["tests", "scripts", ".pixi"]
+typeCheckingMode = "basic"
+reportAttributeAccessIssue = "error"
+reportUndefinedVariable = "error"
+reportMissingImports = "warning"
+reportMissingTypeStubs = "none"
+reportOptionalMemberAccess = "warning"
 
 # ==============================================================================
 # Pixi Configuration (Conda-forge + PyPI binary isolation)
@@ -103,8 +121,21 @@ channels = ["conda-forge"]
 platforms = ["linux-64"]
 
 [tool.pixi.tasks]
-test = "pytest tests/ -v"
-benchmark = "pytest tests/benchmark/ -m benchmark -v"
+test = "pytest tests/ -m 'not slow' -q"
+"test:slow" = "pytest tests/ -m 'slow' -q"
+"test:all" = "pytest tests/ -q"
+"test:quick" = "pytest tests/test_structural_purity_and_zero_grafts.py tests/test_hexad_mathematical_invariants.py tests/test_v345_golden_agi_benchmark.py tests/test_v275_telemetry_lakehouse_and_hexad_observatory.py tests/test_w4a_saga_concurrency_and_wire_contract.py -q"
+lint = "ruff check src/ tests/ scripts/"
+"ast-purity" = "python scripts/ast_purity.py"
+"pii-gate" = "python scripts/pii_gate.py"
+"typecheck:ast" = "python scripts/check_attr_safety.py"
+"typecheck:pyright" = "basedpyright src/atlas_memory"
+typecheck = { depends-on = ["typecheck:ast"] }
+"gate:static" = { depends-on = ["lint", "ast-purity", "typecheck", "pii-gate"] }
+bootstrap = "python scripts/atlas_bootstrap.py"
+ds = "python scripts/atlas_ds_cli.py run"
+"ds:diff" = "python scripts/atlas_ds_cli.py diff"
+observatory = "python scripts/atlas_ds_cli.py run"
 doctor = "python scripts/loop_doctor.py"
 "doctor:ci" = "python scripts/loop_doctor.py --public"
 "doctor:fix" = "bash scripts/doctor_fix.sh"
@@ -119,33 +150,55 @@ calibrate = "python scripts/build_retrieval_calibration.py"
 "calibration:build" = "python scripts/build_retrieval_calibration.py"
 "benchmark:beam" = "python scripts/run_beam_benchmark.py"
 "benchmark:head2head" = "python scripts/run_head_to_head_benchmark.py"
-"qdrant:rebuild" = "python scripts/rebuild_qdrant_68m.py"
-"integration:omniroute" = "python scripts/integration_real_omniroute.py"
-"memory-map" = "python scripts/atlas_memory_map_v3.py"
-"memory-map:v3" = "python scripts/atlas_memory_map_v3.py"
-
-
+"integration:omniroute" = "python scripts-integration/integration_real_omniroute.py"
+"memory-map" = "python scripts/atlas_ds_cli.py run --with-topology --no-plots"
 
 [tool.pixi.dependencies]
-python = ">=3.14"
+python = ">=3.14,<3.15"
+cxx-compiler = "*"
 pydantic = ">=2.6.0"
-aiosqlite = ">=0.20.0"
 numpy = ">=1.26.0"
+scipy = ">=1.12.0"
+scikit-learn = ">=1.6.0"
+statsmodels = ">=0.14.0"
 pyarrow = ">=15.0.0"
-numba = ">=0.59.0"
-networkx = ">=3.2.0"
-psutil = ">=5.9.0"
+polars = ">=2.0.0,<3"
 httpx = ">=0.27.0"
-cryptography = ">=42.0.0"
+msgspec = ">=0.22.0,<0.23"
+rapidfuzz = ">=3.14.6,<4"
+pyahocorasick = ">=2.3.1,<3"
+rustworkx = ">=0.18.1,<0.19"
+# V366: wizualizacja EDA dostępna w ŚRODOWISKU DOMYŚLNYM (jeden bieg `pixi run ds`),
+# nie w osobnym feature. Silnik EDA liczy w Polars/NumPy; matplotlib/seaborn tylko rysują.
+matplotlib = ">=3.9.0"
+seaborn = ">=0.13.0"
+
+[tool.pixi.feature.dev.dependencies]
 pytest = ">=8.0.0"
 pytest-asyncio = ">=0.23.0"
 ruff = ">=0.4.0"
+basedpyright = ">=1.20.0"
+
+[tool.pixi.feature.eda.dependencies]
+# V328-SOTA-EDA-ENGINE: wizualizacja EDA i raportowanie Data Science (izolowane od runtime `default`)
+matplotlib = ">=3.9.0"
+pandas = ">=3.1.1,<4"
+
+[tool.pixi.environments]
+default = { features = ["dev"], solve-group = "default" }
+eda = { features = ["eda"], solve-group = "default" }
 
 [tool.pixi.pypi-dependencies]
 atlas-memory = { path = ".", editable = true }
-qdrant-client = ">=1.9.0"
-fastembed = ">=0.3.0"
-kuzu = ">=0.4.0"
-peft = ">=0.10.0"
-spacy = ">=3.8.0"
-python-igraph = ">=1.0.0"
+
+[tool.pixi.activation.env]
+PYTHONNOUSERSITE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+MKL_NUM_THREADS = "1"
+POLARS_MAX_THREADS = "1"
+RAYON_NUM_THREADS = "1"
+NUMBA_NUM_THREADS = "1"
+ARROW_NUM_THREADS = "1"
+ARROW_IO_THREADS = "1"
+TOKIO_WORKER_THREADS = "1"

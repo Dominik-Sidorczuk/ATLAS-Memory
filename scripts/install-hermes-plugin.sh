@@ -64,7 +64,7 @@ mkdir -p "$PLUGIN_DIR"
 
 # Backup istniejącego pluginu jeśli jest
 if [[ -f "${PLUGIN_DIR}/__init__.py" && ! -d "${PLUGIN_DIR}.bak" ]]; then
-  cp -r "$PLUGIN_DIR" "${PLUGIN_DIR}.bak.$(date +%s)"
+  cp -r "$PLUGIN_DIR" "$(dirname "$PLUGIN_DIR")/.${PLUGIN_NAME}.bak.$(date +%s)"
   log "Backup starego pluginu"
 fi
 
@@ -75,7 +75,7 @@ cat > "${PLUGIN_DIR}/plugin.yaml" <<'YAML'
 name: atlas
 version: 1.0.0
 description: "ATLAS Cognitive Memory Sidecar for Hermes — Zero-GIL Python 3.14 Micro-Daemon with Verified KV Ledger, Kùzu Graph, Retro-Causal What-If, and Active Sensing."
-author: Dominik Sidorczuk
+author: Alfa Maintainer
 provides_tools:
   - atlas_recall
   - atlas_remember
@@ -87,6 +87,10 @@ provides_tools:
   - atlas_task_feedback
   - atlas_verify_chain
   - atlas_sleep_sync
+  - atlas_suspend
+  - atlas_unseal
+  - commit_observation
+  - atlas_query_graph
 provides_hooks:
   - on_session_start
   - on_session_end
@@ -118,7 +122,7 @@ _PIXI_SITE = os.environ.get("ATLAS_PIXI_SITE") or '__PIXI_SITE__'
 
 if _sys.version_info[:2] != (3, 14):
     _sys.path[:] = [p for p in _sys.path if "python3.14/site-packages" not in p]
-    if "atlas_memory.hermes.atlas_provider" not in _sys.modules:
+    if "atlas_memory.runtime.hermes_plugin" not in _sys.modules:
         for _mod_key in list(_sys.modules.keys()):
             if _mod_key == "atlas_memory" or _mod_key.startswith("atlas_memory."):
                 _sys.modules.pop(_mod_key, None)
@@ -133,7 +137,7 @@ except ImportError:
         _sys.path.append(_SRC)
 
 # Hermes discovery marker: register_memory_provider / MemoryProvider
-from atlas_memory.hermes.atlas_provider import AtlasMemoryProvider  # noqa: E402,F401
+from atlas_memory.runtime.hermes_plugin import AtlasMemoryProvider  # noqa: E402,F401
 
 try:
     from agent.memory_provider import MemoryProvider  # noqa: E402,F401
@@ -141,13 +145,13 @@ except ImportError:
     MemoryProvider = object  # type: ignore
 
 
-_SOCKET_PATH = _Path(os.environ.get("ATLAS_SOCKET_PATH") or (_Path.home() / ".hermes" / "atlas.sock"))
+_SOCKET_PATH = _Path(os.environ.get("ATLAS_SOCKET_PATH") or (_Path.home() / ".hermes" / "atlas" / "atlas.sock"))
 
 
 def _is_daemon_alive() -> bool:
     """Verifies that the daemon is actively responding to JSON-RPC ping over UDS."""
     try:
-        from atlas_memory.ipc.uds_client import send_uds_request_sync
+        from atlas_memory.runtime.ipc_client import send_uds_request_sync
         res = send_uds_request_sync(_SOCKET_PATH, method="ping", timeout=0.25)
         return isinstance(res, dict) and res.get("status") == "ok"
     except Exception:
@@ -159,7 +163,7 @@ def _ensure_daemon_running() -> None:
     if _is_daemon_alive():
         return
     try:
-        from atlas_memory.hermes.daemon_bootstrap import ensure_daemon_running
+        from atlas_memory.runtime.daemon import ensure_daemon_process_running as ensure_daemon_running
         if ensure_daemon_running(_SOCKET_PATH):
             return
     except Exception as exc:
@@ -183,7 +187,7 @@ def _ensure_daemon_running() -> None:
         if launcher_script.exists() and (pixi_bin.exists() or shutil.which(str(pixi_bin))):
             cmd = [str(pixi_bin), "run", "python", str(launcher_script)]
         else:
-            cmd = [_sys.executable, "-m", "atlas_memory.server"]
+            cmd = [_sys.executable, "-m", "atlas_memory.runtime.daemon"]
 
         subprocess.Popen(
             cmd,
@@ -214,7 +218,7 @@ def register(ctx):
         ctx.register_memory_provider(AtlasMemoryProvider())
 
     try:
-        from atlas_memory.hermes import tools as _atlas_tools
+        from atlas_memory.runtime import hermes_tools as _atlas_tools
 
         handlers = _atlas_tools.create_uds_tool_handlers(socket_path=_SOCKET_PATH)
 
@@ -242,6 +246,8 @@ def register(ctx):
                 ("atlas_task_feedback", _atlas_tools.ATLAS_TASK_FEEDBACK_SCHEMA),
                 ("atlas_verify_chain", _atlas_tools.ATLAS_VERIFY_CHAIN_SCHEMA),
                 ("atlas_sleep_sync", _atlas_tools.ATLAS_SLEEP_SYNC_SCHEMA),
+                ("atlas_suspend", _atlas_tools.ATLAS_SUSPEND_SCHEMA),
+                ("atlas_unseal", _atlas_tools.ATLAS_UNSEAL_SCHEMA),
             )
             for tool_name, schema in tool_definitions:
                 if tool_name in handlers:
@@ -251,7 +257,7 @@ def register(ctx):
                         schema=schema,
                         handler=_wrap(handlers[tool_name]),
                     )
-            logging.getLogger("atlas-plugin").info("ATLAS first-class tools registered (10 tools)")
+            logging.getLogger("atlas-plugin").info("ATLAS first-class tools registered (12 tools)")
     except Exception as exc:
         logging.getLogger("atlas-plugin").warning("Could not register ATLAS tools in ctx: %s", exc)
 
@@ -259,6 +265,14 @@ def register(ctx):
         if hasattr(ctx, "register_hook"):
             def _on_session_start(**kwargs):
                 logging.getLogger("atlas-plugin").debug("ATLAS on_session_start hook: %s", kwargs.get("session_id"))
+                # V330-C S2 (F-12b): hook dowodzi realnego inicjalizatora sesji
+                # (plugin_hooks watchdog -> daemon session_start -> HermesSessionHook.
+                # on_session_start idempotent), zamiast pozostawać no-op debug logiem.
+                try:
+                    from atlas_memory.runtime.hermes_tools import on_session_start as _atlas_watchdog
+                    _atlas_watchdog(provider, session_id=str(kwargs.get("session_id") or ""))
+                except Exception as hook_err:
+                    logging.getLogger("atlas-plugin").warning("ATLAS on_session_start watchdog failed: %s", hook_err)
                 return None
 
             def _on_session_end(**kwargs):

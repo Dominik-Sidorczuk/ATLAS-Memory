@@ -26,16 +26,21 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import sqlite3
 import sys
 import tempfile
 from pathlib import Path
 
-ATLAS = Path.home() / ".hermes/atlas"
+ATLAS = Path(
+    os.environ.get("ATLAS_DIR")
+    or (Path(os.environ.get("HERMES_HOME") or (Path.home() / ".hermes")).expanduser() / "atlas")
+).expanduser()
 DB = ATLAS / "atlas.db"
 KUZU = ATLAS / "kuzu"
-STATE = Path.home() / ".hermes/atlas_health_state.json"
+STATE = ATLAS / "atlas_health_state.json"
+LEGACY_STATE = ATLAS.parent / "atlas_health_state.json"
 
 # V72.2 (W5): rozpoznawanie surowego czatu po WARTOSCI, nie po prefiksie klucza.
 # Prog dlugosci: normalny fakt ATLAS to kilkadziesiat-kilkaset znakow; surowa tura
@@ -210,7 +215,7 @@ def daemon_stats():
     try:
         import asyncio
 
-        from atlas_memory.ipc.uds_client import AtlasDaemonClient as C
+        from atlas_memory.runtime.ipc_client import AtlasDaemonClient as C
 
         async def go():
             cl = C()
@@ -322,11 +327,18 @@ def main() -> int:
             prev = json.loads(STATE.read_text())
         except Exception:
             prev = {}
+    elif LEGACY_STATE.exists():
+        print(f"INFO: migrating legacy health state from {LEGACY_STATE} to {STATE}", file=sys.stderr)
+        try:
+            prev = json.loads(LEGACY_STATE.read_text())
+        except Exception:
+            prev = {}
     cur = {"kv": n_kv, "audit": n_audit, "kuzu_bytes": KUZU.stat().st_size if KUZU.exists() else 0,
            "kuzu_rels": (kz or {}).get("rels"), "points": vstore.get("points_count"),
            "kv_points": vstore.get("kv_indexed_points"), "kv_raw_bytes": h3["raw_bytes"],
            "kv_total_bytes": h3["total_bytes"],
            "rss_mb": round((ds or {}).get("rss_mb") or 0, 1)}
+    STATE.parent.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(cur, indent=1))
 
     if a.json:

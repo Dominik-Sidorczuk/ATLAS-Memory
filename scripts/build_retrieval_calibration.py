@@ -4,7 +4,7 @@
 DEFECT (naprawiany w V92.1): do V92 pula kandydatów była SZTUCZNA — generator liczył
 `doc_matrix @ q_vec` po WSZYSTKICH 136 faktach i dopiero to wkładał do
 `score_candidates(fusion_strategy="dbsf")`. Demon zbiera pulę zupełnie inaczej:
-`candidates.gather_candidates` → `QdrantVectorStore.search_hybrid_async`
+`candidates.gather_candidates` → `USearchVectorStore.search_hybrid_async`
 (prefetch dense+sparse, `Fusion.DBSF` po stronie silnika, limit ~50, bramka min_vec,
 filtr `_is_filtered`). `score_top1` z datasecia nie był więc rozdzielony jak
 `score_top1` demona (covariate shift) i learned progi były nieprzenoszalne.
@@ -48,31 +48,43 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
+import numpy as np
+
 REPO = Path(__file__).resolve().parents[1]
 if str(REPO / "src") not in sys.path:
     sys.path.append(str(REPO / "src"))
 
-import numpy as np
-
-from atlas_memory.cognitive.calibration_engine import is_symbolic_or_identifier
-from atlas_memory.cognitive.retrieval.candidates import (
-    PROBE_PREFIXES,
-    _is_filtered,
-    gather_candidates,
-    is_conversational_churn,
-)
-from atlas_memory.cognitive.retrieval.score import (
+from atlas_memory.cognition.candidates import PROBE_PREFIXES, _is_filtered, gather_candidates, is_conversational_churn  # noqa: E402
+from atlas_memory.math.inference import is_symbolic_or_identifier  # noqa: E402
+from atlas_memory.math.optimization import (  # noqa: E402
+    TensorRetrievalFuser,
     _bilingual_stem,
+    apply_junk_rank_penalty,
     compute_content_fingerprint,
     get_record_authority_score,
-    score_candidates,
+    score_bm25_soa,
 )
-from atlas_memory.l1_working.hot_buffer import HotBufferPolicy
-from atlas_memory.l2_semantic.kuzu_graph import KuzuGraphStore
-from atlas_memory.l2_semantic.onnx_encoder import OnnxDenseEncoder, resolve_model_dir
-from atlas_memory.l2_semantic.qdrant_store import QdrantVectorStore
-from atlas_memory.l2_semantic.textnorm import normalize_stored_text
-from atlas_memory.l2_semantic.vector_backend import load_vector_backend
+from atlas_memory.spec.models import CandidateSoABatch  # noqa: E402
+from atlas_memory.spec.text import normalize_stored_text  # noqa: E402
+from atlas_memory.substrate.graph_store import LadybugGraphStore as KuzuGraphStore  # noqa: E402
+from atlas_memory.substrate.hot_buffer import (  # noqa: E402
+    HERMES_DEFAULT_SESSION,
+    HERMES_GLOBAL_SESSION,
+    HotBufferPolicy,
+    extract_effective_session,
+    is_session_accessible,
+)
+from atlas_memory.substrate.vector_index import OnnxDenseEncoder, USearchVectorStore, load_vector_backend, resolve_model_dir  # noqa: E402
+
+
+def _score_soa_pool(query: str, cands: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    if not cands:
+        return []
+    batch = CandidateSoABatch.from_candidates(cands)
+    score_bm25_soa(query, batch)
+    TensorRetrievalFuser.fuse_soa(batch, token_budget=1500)
+    scored = [batch.materialize_dict(i) for i in range(len(batch))]
+    return apply_junk_rank_penalty(scored)
 
 DOCS_CALIB_DIR = REPO / "docs" / "calib"
 DOCS_CALIB_DIR.mkdir(parents=True, exist_ok=True)
@@ -236,7 +248,7 @@ Przykład 1 — Pełny pozytyw (semantic_entailment = 3):
 [ZAPYTANIE]:
 Jakie porty UDS i RPC są używane przez demona ATLAS?
 [KANDYDAT]:
-Demon ATLAS nasłuchuje wyłącznie na gnieździe Unix Domain Socket ~/.hermes/atlas.sock (IPC przez UDS, bez portu TCP).
+Demon ATLAS nasłuchuje wyłącznie na gnieździe Unix Domain Socket ~/.hermes/atlas/atlas.sock (IPC przez UDS, bez portu TCP).
 [ODPOWIEDŹ]:
 {
   "semantic_entailment": {"score": 3, "rationale": "Kandydat wprost i kompletnie odpowiada na pytanie o gniazdo nasłuchu demona ATLAS."},
@@ -309,7 +321,7 @@ def resolve_judge_cache_path(cache_path: Optional[Path] = None) -> Path:
     return Path(globals().get("JUDGE_CACHE_FILE", DEFAULT_JUDGE_CACHE))
 
 
-JUDGE_ENDPOINT = os.getenv("ATLAS_JUDGE_URL", "http://127.0.0.1:20122/v1/chat/completions")
+JUDGE_ENDPOINT = os.getenv("ATLAS_JUDGE_URL", "http://127.0.0.1:9998/v1/chat/completions")
 JUDGE_MODEL = os.getenv("ATLAS_JUDGE_MODEL", "local")
 JUDGE_PROMPT_VERSION = "v102_observable_neutral_r4"
 # V100 F1 (CAL37): logger do głośnego odrzucania proweniencji spoza wersji promptu.
@@ -1656,11 +1668,11 @@ class CalibrationGraphStore(KuzuGraphStore):
 
 
 class CachedHybridVectorStore:
-    """Obejście cache dla search_hybrid_async na QdrantVectorStore z zachowaniem 5 źródeł."""
+    """Obejście cache dla search_hybrid_async na USearchVectorStore z zachowaniem 5 źródeł."""
 
     def __init__(
         self,
-        store: Optional[QdrantVectorStore],
+        store: Optional[USearchVectorStore],
         cache: Dict[str, Any],
         cache_path: Optional[Path] = None,
     ):
@@ -1678,6 +1690,9 @@ class CachedHybridVectorStore:
         query: str,
         limit: int = 15,
         session_id: Optional[str] = None,
+        query_vector: Optional[Sequence[float]] = None,
+        with_vectors: bool = True,
+        **kwargs: Any,
     ) -> List[Dict[str, Any]]:
         ck = hashlib.sha1(f"{self.collection_name}|{limit}|{query}".encode("utf-8")).hexdigest()
         raw_hits = None
@@ -1705,7 +1720,14 @@ class CachedHybridVectorStore:
 
         if self._store is None:
             return []
-        hits = await self._store.search_hybrid_async(query=query, limit=limit, session_id=session_id)
+        # V362-T4 (BUG-CAL30): produkcyjny search_vector_candidates wywołuje wrapper z
+        # `query_vector=..., with_vectors=True` (candidates.py:172); podpis tylko
+        # (query, limit, session_id) rzucał TypeError x2 i _safe_execute łykał wyjątek —
+        # kanał vector był strukturalnie pusty niezależnie od zawartości indeksu.
+        hits = await self._store.search_hybrid_async(
+            query=query, limit=limit, session_id=session_id,
+            query_vector=query_vector, with_vectors=with_vectors, **kwargs,
+        )
         rows = [_hit_to_row(h) for h in hits or []]
         self._cache[ck] = rows
         if self._cache_path:
@@ -1717,18 +1739,18 @@ class CachedHybridVectorStore:
 
 
 async def _hybrid_pool(
-    store: Optional[QdrantVectorStore],
+    store: Optional[USearchVectorStore],
     query: str,
     limit: int,
     cache: Dict[str, Any],
     cache_path: Path,
 ) -> List[Dict[str, Any]]:
-    """Realna pula hybrydowa z Qdranta z cache na dysku (encje raz, wynik wielokrotnie).
+    """Realna pula hybrydowa z USearch z cache na dysku (encje raz, wynik wielokrotnie).
 
     Cachujemy SUROWE trafienia (przed bramką min_vec), żeby zmiana stałych bramki nie
     unieważniała cache'u i żeby próg dało się przeliczyć bez odpytywania silnika.
     """
-    assert store is not None, "hybrid pool wymaga QdrantVectorStore"
+    assert store is not None, "hybrid pool wymaga USearchVectorStore"
     ck = hashlib.sha1(f"{store.collection_name}|{limit}|{query}".encode("utf-8")).hexdigest()
     if ck in cache:
         return cache[ck]
@@ -1797,11 +1819,11 @@ def _build_candidates(rows: List[Dict[str, Any]], query: str, is_sym: bool) -> L
 def _ranked_scores_by_key(
     query: str, rows: List[Dict[str, Any]], is_sym: bool
 ) -> Tuple[List[Dict[str, Any]], Dict[str, float]]:
-    """Realna pula → score_candidates(dbsf) → (ranked, najlepszy wynik per klucz)."""
+    """Realna pula → SoA fuse_soa → (ranked, najlepszy wynik per klucz)."""
     cands = _build_candidates(rows, query, is_sym)
     if not cands:
         return [], {}
-    ranked = score_candidates(query, cands, fusion_strategy="dbsf")
+    ranked = _score_soa_pool(query, cands)
     by_key: Dict[str, float] = {}
     for c in ranked:
         k = str(c.get("key") or c.get("subject") or "")
@@ -2021,6 +2043,28 @@ def get_candidate_channel(c: Dict[str, Any]) -> str:
     return src
 
 
+def get_candidate_channels(c: Dict[str, Any]) -> Tuple[str, ...]:
+    """Wszystkie kanały, które REALNIE dołożyły tego kandydata (licznik liveness bramek).
+
+    V362-T4 (BUG-CAL33): fused hit z `via_dense=True i via_sparse=True` był liczony
+    WYŁĄCZNIE jako vector_sparse (get_candidate_channel zwraca jedną etykietę), więc
+    `vector_dense` miał 0 kandydatów nawet gdy gałąź gęsta działała — Coverage Gate
+    wywalał rc=2 na martwym liczniku, nie na martwym kanale. Tutaj liczymy faktyczne
+    flagi gałęzi; poza wektorem etykieta pozostaje jedyna (jak w get_candidate_channel).
+    """
+    src = str(c.get("source") or c.get("origin") or "")
+    if src != "vector":
+        return (src,)
+    meta = c.get("metadata") or {}
+    dense = bool(meta.get("via_dense") or c.get("via_dense"))
+    sparse = bool(meta.get("via_sparse") or c.get("via_sparse"))
+    if dense and sparse:
+        return ("vector_dense", "vector_sparse")
+    if sparse:
+        return ("vector_sparse",)
+    return ("vector_dense",)
+
+
 MIN_TARGET_IN_POOL_RATIO = 0.70
 # V97 F1: minimalna liczba zbudowanych par (prose+symbolic), po której bramka puli
 # odpala się PRZED pierwszym wywołaniem sędziego na normalnym biegu.
@@ -2046,8 +2090,8 @@ def harness_pool_presort(cands: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 def build_harness_ranked_pool(q_text: str, cands: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Kanoniczna ścieżka rankingu puli harnessu: pre-sort (T4) + produkcyjny DBSF."""
-    return score_candidates(q_text, harness_pool_presort(cands), fusion_strategy="dbsf")
+    """Kanoniczna ścieżka rankingu puli harnessu: pre-sort (T4) + SoA fuse_soa."""
+    return _score_soa_pool(q_text, harness_pool_presort(cands))
 
 
 NATURAL_QUESTIONS_CACHE_PATH = DOCS_CALIB_DIR / "natural_questions_cache.json"
@@ -2237,7 +2281,13 @@ def validate_pool_gates(
     return violations
 
 
-HOT_BUFFER_KEY_PREFIX = "harness:calib_active_working_memory"
+# V362-T4 (BUG-CAL31): prefiks `ephemeral:` jest jedynym (obok `session_tmp:`) zwolnieniem
+# z fail-closed weryfikacji KV w _apply_hot_candidates (candidates.py V217). Klucze
+# `harness:*` nie istnieją w KV, więc KAŻDY kandydat z hot_buffer był czyszczony
+# (Source Coverage Gate FAIL: 0 kandydatów z hot_buffer) — w prodzie wpisy bufora
+# roboczego są faktycznymi świeżymi zapisami KV, w harnessie notatki kontekstowe
+# są syntetyczne i przez to przejściowe (ephemeral), nie duchami z KV.
+HOT_BUFFER_KEY_PREFIX = "ephemeral:calib_active_working_memory"
 
 
 def hot_buffer_entry_key(q_text: str, idx: int) -> str:
@@ -2250,6 +2300,59 @@ def hot_buffer_entry_key(q_text: str, idx: int) -> str:
     """
     digest = hashlib.sha1(q_text.strip().lower().encode("utf-8")).hexdigest()[:10]
     return f"{HOT_BUFFER_KEY_PREFIX}_{digest}_{idx}"
+
+
+def _derive_eval_session_id(store: Any, kv_store: Any) -> str:
+    """BUG-CAL27 / kierunek C: sesja ewaluacyjna wyliczona z metadanych korpusu.
+
+    Twarde ``""`` (HERMES_DEFAULT_SESSION) jest poprawne dla korpusu produkcyjnego,
+    ale zeruje WSZYSTKIE kanały (vector_dense/vector_sparse/hot_buffer), gdy korpus,
+    na którym kalibrujemy, jest zdominowany przez jedną sesję prywatną (np. fakty
+    harnessu testowego session-private): is_session_accessible filtruje wtedy do zera
+    i Source Coverage Gate FAILuje rc=2. Wybieramy sesję ("" vs modalna sesja
+    prywatna), która maksymalizuje liczbę widocznych rekordów korpusu; remis -> ""
+    (semantyka produkcyjna BUG-CAL27 zachowana).
+    """
+    corpus: List[Tuple[str, Dict[str, Any]]] = []
+    try:
+        # V362-T4 (BUG-CAL27/C): USearchVectorStore._records to PROPERTY (lista payloadów),
+        # nie metoda — wołanie `store._records()` rzucalo TypeError i bylo lykane,
+        # przez co katalog korpusu omijal payloady wektorowe.
+        raw_records = getattr(store, "_records", None)
+        records = raw_records() if callable(raw_records) else raw_records
+        for rec in records if isinstance(records, list) else []:
+            if isinstance(rec, dict):
+                corpus.append((str(rec.get("upsert_key") or rec.get("kv_key") or ""), rec))
+    except Exception:
+        pass
+    try:
+        for k, raw in kv_store._conn.execute("SELECT key, metadata FROM state_variables").fetchall():
+            meta: Dict[str, Any] = {}
+            if raw and str(raw).strip().startswith("{"):
+                try:
+                    parsed = json.loads(raw)
+                    if isinstance(parsed, dict):
+                        meta = parsed
+                except Exception:
+                    meta = {}
+            corpus.append((str(k), meta))
+    except Exception:
+        pass
+    if not corpus:
+        return ""
+    eff = [extract_effective_session(k, m) for k, m in corpus]
+    default_visible = sum(1 for e in eff if is_session_accessible(e, ""))
+    shared = {"", "default", "hermes_persistent", "global", HERMES_DEFAULT_SESSION, HERMES_GLOBAL_SESSION}
+    private_counter = collections.Counter(
+        str(e) for e in eff if e is not None and str(e) not in shared
+    )
+    if not private_counter:
+        return ""
+    modal, _modal_n = private_counter.most_common(1)[0]
+    modal_visible = sum(1 for e in eff if is_session_accessible(e, modal))
+    if modal_visible > default_visible:
+        return modal
+    return ""
 
 
 def build_query_hot_buffer(
@@ -2354,9 +2457,11 @@ async def build_query_pool(
 
         sources_in_query = set()
         for c in cands:
-            ch = get_candidate_channel(c)
-            sources_in_query.add(ch)
-            source_coverage[ch] += 1
+            sources_in_query.add(get_candidate_channel(c))
+            # BUG-CAL33: licznik liveness bramek liczy wszystkie REALNIE wnoszące kanały
+            # (fused dense+sparse hit wnosi oba), a nie jedną etykietę primary.
+            for ch in get_candidate_channels(c):
+                source_coverage[ch] += 1
         current_sources_in_query = sorted(list(sources_in_query))
 
         # T1 (BUG-CAL22): Graph liveness PRE-filter — count raw edges
@@ -2395,7 +2500,7 @@ async def build_query_pool(
             }
             for j in range(len(facts))
         ]
-        ranked = score_candidates(q_text, cands, fusion_strategy="dbsf")
+        ranked = _score_soa_pool(q_text, cands)
         by_key = {}
         for c in ranked:
             k = str(c.get("key") or c.get("subject") or "")
@@ -2692,14 +2797,14 @@ async def build_dataset(
     # FALLBACK_QDRANT_PATH, od V97 F5 w trwałym katalogu cache). `matrix` = stary generator
     # (kontrola dowodowa, NIE produkcja).
     # ------------------------------------------------------------------
-    store: Optional[QdrantVectorStore] = None
+    store: Optional[USearchVectorStore] = None
     cache: Dict[str, Any] = {}
     if source == "hybrid":
         col = backend.collection
         if col != "hermes_episodic_memory_68m":
             col = "hermes_episodic_memory_68m"
         eff_qdrant_path = resolve_qdrant_path(qdrant_path, allow_prod_store=allow_prod_store)
-        store = QdrantVectorStore(
+        store = USearchVectorStore(
             collection_name=col,
             location=eff_qdrant_path,
             dimension=backend.dimension,
@@ -2718,7 +2823,7 @@ async def build_dataset(
             try:
                 graph_store = CalibrationGraphStore(db_path=kuzu_eff_path)
                 graph_store.hydrate_from_disk_sync()
-                from atlas_memory.cognitive.retrieval.ppr import is_hipporag_enabled
+                from atlas_memory.math.ppr import is_hipporag_enabled
                 if is_hipporag_enabled():
                     mig_stats = graph_store.migrate_dual_node_schema_and_populate(facts, encoder=enc)
                     print(
@@ -2739,24 +2844,39 @@ async def build_dataset(
         # T9 (BUG-CAL27): Produkcyjny provider używa session_id="" (HERMES_DEFAULT_SESSION).
         # Sesja "calibration" czyniła 326/481 rekordów z effective_session=None niewidocznymi.
         # Dowód live UDS: VirtualBox_7 zwraca inny rekord w "" vs "calibration".
-        eval_session_id = ""
+        # V362-G (BUG-CAL27, kierunek C): "" wyliczane z metadanych korpusu — dla korpusu
+        # zdominowanego przez sesję prywatną (harness T4: fakty session-private) twarda ""
+        # zerowała vector_dense/vector_sparse/hot_buffer (Coverage Gate FAIL rc=2).
+        eval_session_id = _derive_eval_session_id(store, kv_store)
         # Seed working session memory to simulate active agent context in the 5-channel harness
         # BUG-CAL29 (V97 F1): klucze z prefiksem `session:calib_harness:` mają effective_session
         # = "calib_harness", a gather_candidates przy session_id="" filtruje je (is_session_accessible)
-        # — kanał hot_buffer był STRUCTURALNIE 0 kandydatów mimo seedowania. Klucze bez prefiksu
-        # sesji (effective_session=None → domyślna sesja) są dostępne w "" (hermes_default).
+        # — kanał hot_buffer był STRUCTURALNIE 0 kandydatów mimo seedowania; klucze bez
+        # prefiksu sesji są dostępne w "" (hermes_default). V362-T4 (BUG-CAL31): w prodzie
+        # wpisy bufora roboczego są faktycznymi zapisami KV, więc przechodzą fail-closed
+        # weryfikację; notatka harnessu jest kontekstem przejściowym → prefiks `ephemeral:`.
+        # V362-T4 (BUG-CAL32): tekst NIE wolno deklaruje stanu roboczego — słowo
+        # "scratchpad" w wartości uruchamiało filtr polityki 0 (_is_filtered: tekst sam
+        # deklaruje roboczy status) i kanał hot_buffer był zerowany przed weryfikacją KV.
         for idx in range(1, 4):
             hot_buffer.update(
-                key=f"harness:calib_active_working_memory_{idx}",
-                value=f"Agent active working context scratchpad note {idx}.",
+                key=f"{HOT_BUFFER_KEY_PREFIX}_{idx}",
+                value=f"Agent active working context note {idx} holding recent telemetry observations.",
                 confidence=1.0,
                 metadata={"session_id": eval_session_id, "source_type": "working_fact"},
                 source_type="working_fact",
                 timestamp=time.time(),
             )
         n_pts = await store.count()
+        # V362-T4 (§16): USearchVectorStore nie ma już `_sparse_schema_ready()` —
+        # refleksja zamiast AttributeError (linia była martwa na obecnym store).
+        sparse_ready = getattr(store, "_sparse_schema_ready", None)
+        if callable(sparse_ready):
+            sparse_ready = bool(sparse_ready())
+        if sparse_ready is None:
+            sparse_ready = getattr(store, "sparse_ready", None)
         print(f"Hybrid pool: {store.collection_name} @ {eff_qdrant_path} ({n_pts} punktów), limit={pool_limit}, "
-              f"sparse_ready={store._sparse_schema_ready()}, cache={len(cache)} wpisów, kv_store={eff_db_path} (ReadOnlyKV)")
+              f"sparse_ready={sparse_ready}, cache={len(cache)} wpisów, kv_store={eff_db_path} (ReadOnlyKV)")
     else:
         store = None
         cached_store = None
@@ -2805,7 +2925,7 @@ async def build_dataset(
 
     # V97 F1 (b): normalny bieg — te same bramki puli PRZED pierwszym wywołaniem sędziego.
     # Próbka par budowana jest tu zamiast w pętli, więc naruszenie kończy bieg z kodem 2
-    # bez ani jednego żądania do modelu (porty 20122/20128/11235 nie są dotykane).
+    # bez ani jednego żądania do modelu (lokalne porty inferencyjne nie są dotykane).
     await pre_judge_pool_gate(
         graph_gate_applies=(graph_store is not None and limit is None),
         **pool_scan_kwargs,

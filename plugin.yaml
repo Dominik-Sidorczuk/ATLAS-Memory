@@ -1,5 +1,5 @@
 name: atlas
-version: 3.0.0
+version: 4.0.0
 description: "ATLAS Cognitive Memory Sidecar for Hermes — Zero-GIL Python 3.14 Micro-Daemon with Verified KV Ledger, Kùzu Graph, RaBitQ Vector Store, Retro-Causal What-If, and Active Sensing."
 author: Dominik Sidorczuk
 provides_tools:
@@ -13,6 +13,10 @@ provides_tools:
   - atlas_task_feedback
   - atlas_verify_chain
   - atlas_sleep_sync
+  - atlas_suspend
+  - atlas_unseal
+  - commit_observation
+  - atlas_query_graph
 provides_hooks:
   - on_session_start
   - on_session_end

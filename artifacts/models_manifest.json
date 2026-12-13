@@ -1,0 +1,168 @@
+{
+  "manifest_version": 1,
+  "repair_command": "pixi run bootstrap --repair",
+  "forbidden_runtime_packages": [
+    "torch",
+    "transformers",
+    "jax",
+    "sentence-transformers"
+  ],
+  "blocked_hidden_downloaders": [
+    {
+      "id": "mnemosyne_fastembed_bge_small",
+      "hf_repo": "BAAI/bge-small-en-v1.5",
+      "fastembed_repo": "Qdrant/bge-small-en-v1.5-onnx-Q",
+      "dim": 384,
+      "mitigation": "MNEMOSYNE_NO_EMBEDDINGS=1 + MNEMOSYNE_SKIP_EMBEDDINGS=1 + HF_HUB_OFFLINE=1"
+    },
+    {
+      "id": "spacy_cli_auto_download",
+      "mitigation": "Removed spacy.cli.download from runtime cognition/nlp.py; installed packages verified at bootstrap"
+    }
+  ],
+  "artifacts": [
+    {
+      "id": "poldense68",
+      "tier": "mandatory",
+      "kind": "onnx_encoder",
+      "scope": "atlas_dir",
+      "target_relpath": "models/poldense68",
+      "hf_repo": "OPI-PIB/PolDense-68M",
+      "revision": "159003564ad2bfd682bed34666bc1cfef910ad50",
+      "export_procedure": "onnx_optimum_export_or_backup",
+      "files": [
+        {
+          "relpath": "onnx/model.onnx",
+          "sha256": "0fdfd52b711501ab5a217961d0372e3895bfea51e2120ef7352f53a829e8e1b4",
+          "min_bytes": 250000000,
+          "expected_bytes": 273006720,
+          "immutable": true,
+          "regenerable": false
+        },
+        {
+          "relpath": "tokenizer.json",
+          "sha256": "f7e7b8cb92d25b50ebbc4d8fa5b2c277530350e8876856faf8122134240e9ec7",
+          "min_bytes": 1000000,
+          "expected_bytes": 3583479,
+          "immutable": true,
+          "regenerable": false
+        },
+        {
+          "relpath": "config.json",
+          "sha256": "d995d6027929553512051b180abe649bc9ecd40bd60c22cce31c5287ff224d85",
+          "min_bytes": 100,
+          "expected_bytes": 1253,
+          "immutable": true,
+          "regenerable": false
+        },
+        {
+          "relpath": "isotropic_center.npy",
+          "sha256": "2c0a9ef6905276d4119ce720eb6f59789a9c36af2deb7535650309f4ebfa3917",
+          "min_bytes": 2048,
+          "expected_bytes": 2176,
+          "immutable": false,
+          "regenerable": true
+        }
+      ]
+    },
+    {
+      "id": "relex_onnx",
+      "tier": "optional_shadow",
+      "kind": "onnx_relex",
+      "scope": "atlas_dir",
+      "target_relpath": "models/relex_onnx",
+      "hf_repo": "knowledgator/gliner-relex-base-v1.0",
+      "revision": "e6a880049a19c5cc222a7a479c32e84b0d8cdd9a",
+      "export_script": "scripts/export_relex_onnx.py",
+      "files": [
+        {
+          "relpath": "model.onnx",
+          "sha256": "246d77b5e900e964ecaea623e2c478b578e73c0fd38275c1578f5f9e95686c0e",
+          "min_bytes": 200000000,
+          "expected_bytes": 243220612,
+          "immutable": true,
+          "regenerable": false
+        },
+        {
+          "relpath": "tokenizer.json",
+          "sha256": "e9276a7a70e638cc024e1eb61be3945ba8775f6d047f0951513d4e9a403ecf7e",
+          "min_bytes": 1000000,
+          "expected_bytes": 8332667,
+          "immutable": true,
+          "regenerable": false
+        },
+        {
+          "relpath": "tokenizer_config.json",
+          "sha256": "d8089020d294f20cb21eca751b5f7f68a0b62ea2716a78576cbd587605382432",
+          "min_bytes": 100,
+          "expected_bytes": 532,
+          "immutable": true,
+          "regenerable": false
+        },
+        {
+          "relpath": "relation_prototypes.json",
+          "sha256": "085c62cdeb2b622fe17e475bab9255f50455e0bf3ec4931ee13f5924806ce361",
+          "min_bytes": 10000,
+          "expected_bytes": 128143,
+          "immutable": false,
+          "regenerable": false
+        },
+        {
+          "relpath": "relex_meta.json",
+          "sha256": "27e55161d82593164892782cbdab3a441565973f291bb864e3e90448f3911eb3",
+          "min_bytes": 50,
+          "expected_bytes": 163,
+          "immutable": false,
+          "regenerable": false
+        }
+      ]
+    },
+    {
+      "id": "calibration_artifact",
+      "tier": "optional",
+      "kind": "calibration_json",
+      "scope": "atlas_dir",
+      "target_relpath": "",
+      "files": [
+        {
+          "relpath": "calibration_artifact.json",
+          "sha256": null,
+          "min_bytes": 100,
+          "immutable": false,
+          "regenerable": true
+        }
+      ]
+    },
+    {
+      "id": "cpp23_kernels",
+      "tier": "mandatory",
+      "kind": "cpp23_build",
+      "scope": "atlas_dir",
+      "target_relpath": "cache",
+      "build_procedure": "atlas_memory.runtime.cpp23_loader.ensure_loaded",
+      "source_relpath": "src/atlas_memory/math/cpp23/cpp23_kernels.cpp",
+      "files": []
+    },
+    {
+      "id": "spacy_pl",
+      "tier": "mandatory",
+      "kind": "python_package",
+      "package_name": "pl_core_news_sm",
+      "files": []
+    },
+    {
+      "id": "spacy_en",
+      "tier": "mandatory",
+      "kind": "python_package",
+      "package_name": "en_core_web_sm",
+      "files": []
+    },
+    {
+      "id": "morfeusz2",
+      "tier": "mandatory",
+      "kind": "python_package",
+      "package_name": "morfeusz2",
+      "files": []
+    }
+  ]
+}

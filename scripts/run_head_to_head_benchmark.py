@@ -1,6 +1,7 @@
 """
 Reproducible Empirical Head-to-Head Benchmark Runner:
-Pure Mnemosyne vs ATLAS + Mnemosyne on real SQLite DB (~/.hermes/mnemosyne/data/mnemosyne.db).
+Pure Mnemosyne vs ATLAS + Mnemosyne on a real SQLite DB (path from ATLAS_MNEMOSYNE_DB env,
+fallback Path.home()/.hermes/mnemosyne/data/mnemosyne.db).
 
 Generates exact, auditable JSON files:
 - docs/baselines/benchmark_baseline_mnemosyne_pure.json
@@ -19,8 +20,8 @@ from typing import Any, Dict, Tuple
 
 import numpy as np
 
-from atlas_memory.hermes.atlas_provider import AtlasMemoryProvider
-from atlas_memory.orchestrator import MemoryOrchestrator
+from atlas_memory.cognition.write_pipeline import MemoryOrchestrator
+from atlas_memory.runtime.hermes_plugin import AtlasMemoryProvider
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SOURCE_DB_DIR = Path(os.environ.get("MNEMOSYNE_DATA_DIR", str(Path.home() / ".hermes/mnemosyne/data")))
@@ -126,7 +127,7 @@ class AtlasSnapshotBackend:
 
 BENCHMARK_QUERIES = [
     # Category A: Entity & Technical Configuration Lookups (70 queries)
-    ("Co wiesz o konfiguracji Obsidian MCP?", "Entity", True),
+    ("Co wiesz o konfiguracji narzędzi zewnętrznych?", "Entity", True),
     ("Jaki jest status Cognitive Pipeline?", "Entity", True),
     ("Jakie błędy API Gemini Flash odnotowano?", "Entity", True),
     ("Gdzie znajdują się skille Superpowers?", "Entity", True),
@@ -154,8 +155,8 @@ BENCHMARK_QUERIES = [
     ("Jakie operacje blokuje ASTSafetyScanner?", "Entity", True),
     ("Jak działa asymetryczny skan Hamminga AVX-512?", "Entity", True),
     ("Co to jest Matryoshka Adaptive Search MRL?", "Entity", True),
-    ("Jakie są uprawnienia narzędzia vault_write w Obsidian MCP?", "Entity", True),
-    ("Jakie modele obsługuje brama OmniRoute na porcie 20128?", "Entity", True),
+    ("Jakie są uprawnienia narzędzia vault_write w module integracji?", "Entity", True),
+    ("Jakie modele obsługuje brama inferencyjna na porcie 192.0.2.20?", "Entity", True),
     ("Gdzie zdefiniowany jest Task Loop Doctor?", "Entity", True),
     ("Jakie parametry przyjmuje funkcja compile_sop_to_skill?", "Entity", True),
     ("Co oznacza flaga ATLAS_DEBUG w konfiguracji?", "Entity", True),
@@ -239,7 +240,7 @@ BENCHMARK_QUERIES = [
     ("Jakie znaczenie ma kolumna importance w rekordach pamięci?", "Architecture", True),
     ("Jakie są różnice między pamięcią episodic a working?", "Architecture", True),
     ("Jakie typy błędów obsługuje JSON-RPC 2.0 w AtlasDaemon?", "Architecture", True),
-    ("Co się dzieje gdy gniazdo ~/.hermes/atlas.sock jest zablokowane?", "Architecture", True),
+    ("Co się dzieje gdy gniazdo ~/.hermes/atlas/atlas.sock jest zablokowane?", "Architecture", True),
     ("Jak działa funkcja get_or_create_client w kliencie IPC?", "Architecture", True),
     ("Jakie są reguły czyszczenia artefaktów w doctor_fix?", "Architecture", True),
     ("Co oznacza brak instrukcji pass w kodzie produkcyjnym?", "Architecture", True),
@@ -281,10 +282,10 @@ BENCHMARK_QUERIES = [
     ("Jaka była sekwencja commitów podczas fazy V26?", "Temporal", True),
     ("Kiedy usunięto zależność mem0ai w gałęzi main?", "Temporal", True),
     ("Jakie wpisy w working_memory dotyczą sesji z 2026-08-04?", "Temporal", True),
-    ("Jakie fakty dotyczące Obsidianu zarejestrowano w połowie sierpnia?", "Temporal", True),
+    ("Jakie fakty dotyczące menedżera notatek zarejestrowano w połowie sierpnia?", "Temporal", True),
     ("Kiedy wprowadzono narzędzie loop_doctor.py?", "Temporal", True),
     ("W jakiej dacie zatwierdzono regułę Zero Zombie w AGENTS.md?", "Temporal", True),
-    ("Kiedy zweryfikowano działanie bramy OmniRoute na porcie 20128?", "Temporal", True),
+    ("Kiedy zweryfikowano działanie bramy inferencyjnej na porcie 192.0.2.20?", "Temporal", True),
     ("Jakie operacje wykonano podczas ostatniego sprintu optymalizacyjnego?", "Temporal", True),
     ("Kiedy wdrożono algorytm Epistemic Knapsack Packing?", "Temporal", True),
     ("Jak zmieniała się latencja P50 w kolejnych pomiarach?", "Temporal", True),

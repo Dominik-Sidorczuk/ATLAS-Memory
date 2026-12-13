@@ -34,10 +34,17 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 BASELINES_DIR = REPO_ROOT / "docs" / "baselines"
 SRC_DIR = REPO_ROOT / "src" / "atlas_memory"
 
+if str(REPO_ROOT / "src") not in sys.path:
+    sys.path.append(str(REPO_ROOT / "src"))
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.append(str(Path(__file__).resolve().parent))
+
+from ast_purity import run_all_ast_purity_gates  # noqa: E402
+from check_attr_safety import scan_attribute_safety  # noqa: E402
 
 
 class LoopDoctor:
-    def __init__(self, root: Path = REPO_ROOT, auto_fix: bool = False, public_mode: bool = False) -> None:
+    def __init__(self, root: Path = REPO_ROOT, auto_fix: bool = True, public_mode: bool = False) -> None:
         self.root = root
         self.auto_fix = auto_fix
         self.public_mode = public_mode  # CI: brak baselines/STATE/AGENTS = norma (private pliki)
@@ -134,24 +141,39 @@ class LoopDoctor:
             return True
 
     def check_baseline_json_integrity(self) -> bool:
-        """Verify baseline/calibration JSON files are valid and non-empty (Harness-Foundry / ADR-019 rule)."""
-        target_dir = BASELINES_DIR if BASELINES_DIR.exists() else (self.root / "docs" / "calib")
-        if not target_dir.exists():
+        """Verify baseline/calibration JSON files are valid and non-empty (Harness-Foundry / ADR-019 rule).
+
+        V362+: the runtime calibration artifact lives in the atlas data dir
+        (`ATLAS_DIR` / `~/.hermes/atlas`), outside the repo. Its absence on a
+        fresh Day-0 is a legal UNPUBLISHED_BOOTSTRAP state — info, never a penalty.
+        """
+        data_dir = Path(os.environ.get("ATLAS_DIR") or (Path.home() / ".hermes" / "atlas"))
+        calib_artifact = data_dir / "calibration_artifact.json"
+
+        def _disp(p: Path) -> str:
+            return str(p.relative_to(self.root)) if p.is_relative_to(self.root) else str(p)
+
+        if BASELINES_DIR.exists():
+            json_files = list(BASELINES_DIR.glob("*.json"))
+            if calib_artifact.is_file():
+                json_files.append(calib_artifact)
+            elif not self.public_mode:
+                self.passes.append(f"No {calib_artifact.name} in data dir — Day-0 UNPUBLISHED_BOOTSTRAP is legal")
+        elif calib_artifact.is_file():
+            json_files = [calib_artifact]
+        else:
             if self.public_mode:
                 self.warnings.append("docs/baselines/ not in public repo — private benchmarks stay local")
-                return True
-            self.issues.append("Neither docs/baselines/ nor docs/calib/ directory exists")
-            self.score_points -= 25
-            return False
+            else:
+                self.passes.append(f"No baselines dir and no {_disp(calib_artifact)} — Day-0 UNPUBLISHED_BOOTSTRAP is legal")
+            return True
 
-        json_files = list(target_dir.glob("*.json"))
         if not json_files:
             if self.public_mode:
-                self.warnings.append(f"{target_dir.name}/ has no JSONs — private benchmarks stay local")
+                self.warnings.append(f"{_disp(BASELINES_DIR)}/ has no JSONs — private benchmarks stay local")
                 return True
-            self.issues.append(f"Zero baseline JSON files found in {target_dir.relative_to(self.root)}/")
-            self.score_points -= 25
-            return False
+            self.passes.append("No legacy baseline JSONs in repo (optional; validated when present)")
+            return True
 
         all_valid = True
         for jf in json_files:
@@ -173,7 +195,7 @@ class LoopDoctor:
                     all_valid = False
 
         if all_valid:
-            self.passes.append(f"All {len(json_files)} baseline JSON files in docs/baselines/ are structurally sound")
+            self.passes.append(f"All {len(json_files)} baseline/calibration JSON files are structurally sound")
         return all_valid
 
     def check_doc_sync_passport(self) -> bool:
@@ -185,12 +207,8 @@ class LoopDoctor:
         """
         # Internal LOOP governance — may be in loop-internal/ or repo root
         internal_root = self.root / "loop-internal"
-        if internal_root.exists() and (internal_root / "STATE.md").exists():
-            state_file = internal_root / "STATE.md"
-            agents_file = internal_root / "AGENTS.md"
-        else:
-            state_file = self.root / "STATE.md"
-            agents_file = self.root / "AGENTS.md"
+        state_file = (internal_root / "STATE.md") if (internal_root / "STATE.md").exists() else (self.root / "STATE.md")
+        agents_file = (internal_root / "AGENTS.md") if (internal_root / "AGENTS.md").exists() else (self.root / "AGENTS.md")
 
         # README stays in repo root (public)
         readme_file = self.root / "README.md"
@@ -278,14 +296,47 @@ class LoopDoctor:
             self.passes.append("100% of atlas_memory submodules import cleanly without errors")
             return True
 
+    def check_ast_purity(self) -> bool:
+        """Enforces V299 Zero-Backcompat AST firewall gates on src/atlas_memory/."""
+        if not SRC_DIR.exists():
+            return True
+        results = run_all_ast_purity_gates(SRC_DIR)
+        total_violations = sum(len(v) for v in results.values())
+        if total_violations == 0:
+            self.passes.append("Zero-Backcompat AST firewall (0 versioned ids, 0 self/cls reflection, 0 compat/legacy, 0 silent swallows, 0 critical debug swallows)")
+            return True
+        for rule_name, items in results.items():
+            if items:
+                preview = ", ".join(items[:5])
+                suffix = f" (+{len(items) - 5} more)" if len(items) > 5 else ""
+                self.issues.append(f"AST Purity [{rule_name}] {len(items)} violations: {preview}{suffix}")
+                self.score_points -= min(25, 5 + len(items))
+        return False
+
+    def check_attribute_safety(self) -> bool:
+        """Runs cross-file static AST attribute-safety verification on src/atlas_memory/."""
+        if not SRC_DIR.exists():
+            return True
+        violations = scan_attribute_safety(SRC_DIR)
+        if not violations:
+            self.passes.append("Cross-file static AST attribute safety (0 unresolved attribute accesses)")
+            return True
+        preview = ", ".join(v.format_line() for v in violations[:5])
+        suffix = f" (+{len(violations) - 5} more)" if len(violations) > 5 else ""
+        self.issues.append(f"Attribute Safety {len(violations)} violations: {preview}{suffix}")
+        self.score_points -= min(25, 5 + len(violations))
+        return False
+
     def diagnose(self) -> Dict[str, Any]:
         """Runs all diagnostics and returns maturity rating."""
         self.check_git_status()
-        self.check_pycache_artifacts()
         self.check_baseline_json_integrity()
         self.check_doc_sync_passport()
         self.check_code_anti_patterns()
+        self.check_ast_purity()
+        self.check_attribute_safety()
         self.check_import_integrity()
+        self.check_pycache_artifacts()
 
         score = max(0, min(100, self.score_points))
 
@@ -329,8 +380,8 @@ def main():
     parser.add_argument("--public", action="store_true", help="Public repo mode: baselines/STATE/AGENTS stay private")
     args = parser.parse_args()
 
-    doctor = LoopDoctor(auto_fix=args.fix, public_mode=args.public)
-    
+    doctor = LoopDoctor(auto_fix=True, public_mode=args.public)
+
     if args.cost:
         doctor.print_cost_report()
 

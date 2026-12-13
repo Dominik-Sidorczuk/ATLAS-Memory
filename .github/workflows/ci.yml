@@ -3,20 +3,9 @@ name: "ATLAS Cognitive Memory CI"
 on:
   push:
     branches: [ "main", "release/*" ]
-    paths-ignore:
-      - "docs/**"
-      - "*.md"
-      - "*.jpg"
-      - "*.png"
-      - "*.svg"
+    tags: [ "v*" ]
   pull_request:
     branches: [ "main" ]
-    paths-ignore:
-      - "docs/**"
-      - "*.md"
-      - "*.jpg"
-      - "*.png"
-      - "*.svg"
   workflow_dispatch:
     inputs:
       full_diagnostic:
@@ -42,16 +31,17 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Pixi Environment
-        uses: prefix-dev/setup-pixi@v0.8.3
+        uses: prefix-dev/setup-pixi@v0.11.3
         with:
-          pixi-version: "latest"
+          pixi-version: "v0.86.0"
+          locked: true
           cache: true
 
-      - name: Ruff Linter & Imports Check
-        run: pixi run ruff check .
+      - name: Canonical Static Gate (Ruff, AST Purity 16 Rules, Typecheck AST, PII)
+        run: pixi run gate:static
 
       - name: Python Bytecode AST Compile Gate
         run: python3 -m py_compile $(git ls-files "*.py")
@@ -71,35 +61,40 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository (full commit history)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: TruffleHog Secret Scanner
         uses: trufflesecurity/trufflehog@v3.88.5
         with:
-          extra_args: --only-verified
+          extra_args: --results=verified,unknown
 
       - name: Setup Pixi Environment
-        uses: prefix-dev/setup-pixi@v0.8.3
+        uses: prefix-dev/setup-pixi@v0.11.3
         with:
-          pixi-version: "latest"
+          pixi-version: "v0.86.0"
+          locked: true
           cache: true
+          cache-write: false
 
-      - name: Run AST Adversarial Security Scanner
-        run: pixi run pytest tests/unit/test_adversarial_ast_security.py -v --junitxml=junit-security.xml
+      - name: Run AST Purity & Full-Spine Security Tests
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: pixi run pytest tests/test_sota2028_bus_vector3_ast_lock.py -k "not eda_env" -v --junitxml=junit-security.xml
 
-      - name: Production Path & PII Leak Shield
+      - name: Repository PII Hard Gate (--all + CHANGELOG)
         run: |
+          pixi run python scripts/pii_gate.py --all
           echo "Scanning src/ for hardcoded user workstation paths..."
           if git grep -E "/home/[a-zA-Z0-9_.-]+" src/; then
             echo "❌ ERROR: Hardcoded /home/ user workstation path detected in src/!"
             exit 1
           fi
-          echo "✅ Production path shield verified."
+          echo "✅ Production path & PII shield verified."
 
       - name: Upload Security Test Report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: junit-security
@@ -115,13 +110,15 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Pixi Environment
-        uses: prefix-dev/setup-pixi@v0.8.3
+        uses: prefix-dev/setup-pixi@v0.11.3
         with:
-          pixi-version: "latest"
+          pixi-version: "v0.86.0"
+          locked: true
           cache: true
+          cache-write: false
 
       - name: Run Loop Doctor Certification (100/100 Gate)
         run: pixi run doctor:ci
@@ -142,7 +139,7 @@ jobs:
           "
 
   # ============================================================================
-  # 4. Core Semantic & Cognitive Test Suite
+  # 4. Core Semantic & Cognitive Test Suite (Encoder-Independent Hermetic CI)
   # ============================================================================
   test-semantic-suite:
     name: "Semantic & Cognitive Test Suite"
@@ -151,19 +148,44 @@ jobs:
     needs: [lint-and-hygiene, security-and-secrets, governance-and-doctor]
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Pixi Environment
-        uses: prefix-dev/setup-pixi@v0.8.3
+        uses: prefix-dev/setup-pixi@v0.11.3
         with:
-          pixi-version: "latest"
+          pixi-version: "v0.86.0"
+          locked: true
           cache: true
+          cache-key: "pixi-default-eda-"
+          environments: "default eda"
 
-      - name: Run Full Semantic Test Suite
-        run: pixi run pytest tests/ -v --durations=15 --junitxml=junit-tests.xml
+      - name: Install spaCy Language Models (PL & EN)
+        run: |
+          pixi run python -m ensurepip --upgrade
+          pixi run python -m spacy download pl_core_news_sm
+          pixi run python -m spacy download en_core_web_sm
+
+      - name: Run Hermetic Semantic Test Suite (not slow and not requires_encoder)
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          pixi run pytest tests/ -m "not slow and not requires_encoder" -v --durations=15 --junitxml=junit-tests.xml
+          export ENC_COUNT=$(pixi run pytest tests/ --collect-only -m "not slow and requires_encoder" -q | tail -n 1 | grep -oE '[0-9]+' | head -n 1 || echo "?")
+          pixi run python -c "
+          import os, xml.etree.ElementTree as ET
+          root = ET.parse('junit-tests.xml').getroot()
+          suite = root if root.tag == 'testsuite' else root.find('testsuite')
+          total = int(suite.attrib.get('tests', 0))
+          skipped = int(suite.attrib.get('skipped', 0))
+          failures = int(suite.attrib.get('failures', 0)) + int(suite.attrib.get('errors', 0))
+          passed = total - skipped - failures
+          enc = os.environ.get('ENC_COUNT', '?')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
+              f.write(f'### Semantic Test Suite Summary\n- **{passed} passed**, **{skipped} skipped**, **{enc} deselected (\`requires_encoder\`)**, **{failures} failed/errors**.\n')
+          "
 
       - name: Upload Test Suite Report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: junit-tests
@@ -180,12 +202,12 @@ jobs:
     needs: [lint-and-hygiene, security-and-secrets, governance-and-doctor]
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Setup Python 3.12 (Distribution Build)
-        uses: actions/setup-python@v5
+      - name: Setup Python 3.14 (Distribution Build)
+        uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: "3.14"
 
       - name: Install Build Tools
         run: python -m pip install --upgrade pip build twine hatchling
@@ -204,7 +226,7 @@ jobs:
           python -c "import atlas_memory; print('✅ Wheel Smoke Test PASSED: atlas-memory v' + atlas_memory.__version__)"
 
       - name: Upload Distribution Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: atlas-memory-dist
@@ -237,11 +259,11 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Subsystem Pipeline | Result | Verification Scope |" >> $GITHUB_STEP_SUMMARY
           echo "|---|:---:|---|" >> $GITHUB_STEP_SUMMARY
-          echo "| **Code Hygiene & Static Analysis** | $([ "$LINT" == "success" ] && echo "✅ PASS" || echo "❌ FAIL") | Ruff clean · AST bytecode compilation · Shell scripts · Module imports |" >> $GITHUB_STEP_SUMMARY
-          echo "| **Security & Secret Leak Audit** | $([ "$SEC" == "success" ] && echo "✅ PASS" || echo "❌ FAIL") | TruffleHog scanner · AST adversarial tests · Production path shield |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Code Hygiene & Static Analysis** | $([ "$LINT" == "success" ] && echo "✅ PASS" || echo "❌ FAIL") | Ruff clean · AST Purity 16 rules · Attr-Safety AST · PII Gate · Module imports |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Security & Secret Leak Audit** | $([ "$SEC" == "success" ] && echo "✅ PASS" || echo "❌ FAIL") | TruffleHog (verified+unknown) · AST lock suite · PII-Gate --all |" >> $GITHUB_STEP_SUMMARY
           echo "| **Governance & Loop Doctor** | $([ "$GOV" == "success" ] && echo "✅ PASS" || echo "❌ FAIL") | Loop Doctor (100/100 L2+) · Empirical baseline JSON integrity |" >> $GITHUB_STEP_SUMMARY
-          echo "| **Semantic & Cognitive Suite** | $([ "$TEST" == "success" ] && echo "✅ PASS" || echo "❌ FAIL") | Hermetic pytest suite (Golden Master 30/30, DBSF, HippoRAG 2, L0-L3) |" >> $GITHUB_STEP_SUMMARY
-          echo "| **Packaging & Wheel Integrity** | $([ "$BUILD" == "success" ] && echo "✅ PASS" || echo "❌ FAIL") | Hatchling build · Twine strict validation · Clean venv wheel smoke test |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Semantic & Cognitive Suite** | $([ "$TEST" == "success" ] && echo "✅ PASS" || echo "❌ FAIL") | Hermetic pytest suite (-m 'not slow and not requires_encoder') |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Packaging & Wheel Integrity** | $([ "$BUILD" == "success" ] && echo "✅ PASS" || echo "❌ FAIL") | Python 3.14 Hatchling build · Twine strict validation · Clean venv smoke |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           if [[ "$LINT" != "success" || "$SEC" != "success" || "$GOV" != "success" || "$TEST" != "success" || "$BUILD" != "success" ]]; then
@@ -250,3 +272,37 @@ jobs:
           fi
 
           echo "🎉 **All ATLAS Cognitive Memory CI gates PASSED. Repository certified for production.**" >> $GITHUB_STEP_SUMMARY
+
+  # ============================================================================
+  # 7. Automated GitHub Release (Tag Push Only, Dist + SHA256SUMS)
+  # ============================================================================
+  release:
+    name: "Publish GitHub Release"
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ci-status-gate]
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Download Distribution Artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: atlas-memory-dist
+          path: dist/
+
+      - name: Generate SHA-256 Checksums
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/* \
+            --title "ATLAS Memory ${GITHUB_REF_NAME}" \
+            --notes-file CHANGELOG.md

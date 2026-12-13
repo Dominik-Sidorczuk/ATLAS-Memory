@@ -1,0 +1,10 @@
+[
+  {"id": "g01", "fact": {"subject": "sonda aktywnego wnioskowania", "predicate": "redukuje", "object": "niepewnosc epistemiczna modelu swiata"}, "queries": ["sondy aktywnego wnioskowania", "sonda aktywnego wnioskowania", "sondę aktywnego wnioskowania", "sondami aktywnego wnioskowania"]},
+  {"id": "g02", "fact": {"subject": "wzrost latencji gather", "predicate": "powoduje", "object": "fala po zapisie remember"}, "queries": ["wzrost latencji gather", "wzrostu latencji gather", "wzrostem latencji gather", "wzroście latencji gather"]},
+  {"id": "g03", "fact": {"subject": "knapsack kontekstowy", "predicate": "uzupełnia", "object": "budżet tokenów rekordami faktów"}, "queries": ["knapsacka kontekstowego", "knapsackiem kontekstowym", "knapsacku kontekstowym", "knapsack kontekstowy"]},
+  {"id": "g04", "fact": {"subject": "pamięć robocza", "predicate": "utrzymuje", "object": "wektor stanu jeqa"}, "queries": ["pamięci roboczej", "pamięcią roboczą", "pamięciach roboczych", "pamięć robocza"]},
+  {"id": "g05", "fact": {"subject": "energia swobodna", "predicate": "minimalizuje", "object": "błąd predykcji modelu"}, "queries": ["energii swobodnej", "energię swobodną", "energią swobodną", "energiach swobodnych"]},
+  {"id": "g06", "fact": {"subject": "lematyzacja polska", "predicate": "spaja", "object": "warianty morfologiczne zapytań"}, "queries": ["lematyzacji polskiej", "lematyzacją polską", "lematyzacje polskie", "lematyzacjach polskich"]},
+  {"id": "g07", "fact": {"subject": "restart demona atlas", "predicate": "zachowuje", "object": "kroki ttt przez restart procesu"}, "queries": ["restarcie demona atlas", "restartem demona atlas", "restarcie demona", "restart demona"]},
+  {"id": "g08", "fact": {"subject": "procedura sop", "predicate": "skróca", "object": "liczbę kroków do celu"}, "queries": ["procedury sop", "procedurą sop", "procedurach sop", "procedura sop"]}
+]

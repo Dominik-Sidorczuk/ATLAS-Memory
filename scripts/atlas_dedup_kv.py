@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""ATLAS KV Deduplication Tool (BUG-072).
+"""ATLAS KV Deduplication Tool (BUG-072) + V330-A (F-17) hardening.
 
 Scans `state_variables` in atlas.db for records with exact identical content,
 reports duplicate groups with their content hashes and candidate keys,
 and safely cleans up duplicate twin records (e.g. legacy fact:...:stated_memory
 twins of canonical hermes:... records).
 
-Default mode is strictly DRY-RUN. Deletions are executed only when `--apply`
-is explicitly specified.
+V330-A (F-17) kontrakt:
+  * Domyślny tryb to PLAN-ONLY (read-only, zero mutacji, zero zapisu do bazy).
+  * Usunięcia wyłącznie z jawnym --apply, a --apply pod AKTYWNYM daemonem ATLAS
+    jest ODRZUCANY (probe flock/PID w scripts/_atlas_safety.py, komunikat
+    'daemon' na stderr, exit 2). Jedynym obejściem jest --offline-force.
+  * Ścieżki domyślne przez env: ATLAS_DIR / HERMES_HOME / HOME (bez hardcode prod).
 """
 from __future__ import annotations
 
@@ -24,11 +28,12 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT / "src"))
+_SCRIPT_DIR = Path(__file__).resolve().parent
+for _p in (str(_SCRIPT_DIR), str(REPO_ROOT / "src")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
-from atlas_memory.l2_semantic.kv_store import VerifiedKVStore  # noqa: E402
-from atlas_memory.l2_semantic.qdrant_store import QdrantVectorStore  # noqa: E402
-from atlas_memory.l2_semantic.vector_backend import load_vector_backend  # noqa: E402
+from _atlas_safety import refuse_if_daemon_active, resolve_atlas_dir  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="[%(asctime)s] [%(levelname)s] %(message)s")
 logger = logging.getLogger("atlas_dedup_kv")
@@ -53,8 +58,9 @@ class DedupResult(int):
     def __repr__(self) -> str:
         return f"DedupResult(kv_deleted={self.kv_deleted}, vectors_deleted={self.vectors_deleted})"
 
-DEFAULT_DB_PATH = Path.home() / ".hermes" / "atlas" / "atlas.db"
-DEFAULT_QDRANT_PATH = Path.home() / ".hermes" / "atlas" / "qdrant"
+DEFAULT_ATLAS_DIR = resolve_atlas_dir()
+DEFAULT_DB_PATH = DEFAULT_ATLAS_DIR / "atlas.db"
+DEFAULT_QDRANT_PATH = DEFAULT_ATLAS_DIR / "qdrant"
 
 
 def normalize_content(val: Any) -> str:
@@ -101,7 +107,7 @@ def find_duplicates(db_path: Path) -> Dict[str, List[Dict[str, Any]]]:
     if not db_path.exists():
         raise FileNotFoundError(f"Database not found at {db_path}")
 
-    conn = sqlite3.connect(str(db_path))
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)  # V330-A: odczyt-only, zero writer
     conn.row_factory = sqlite3.Row
     try:
         cur = conn.cursor()
@@ -160,7 +166,7 @@ def execute_deduplication(
     qdrant_path: Optional[Path],
     plan: List[Dict[str, Any]],
 ) -> DedupResult:
-    """Executes deletion of duplicate keys using VerifiedKVStore and QdrantVectorStore.
+    """Executes deletion of duplicate keys using VerifiedKVStore and USearchVectorStore.
 
     V72.7 (FINDING-075):
     - Wczytuje konfigurację backendu wektorowego (load_vector_backend), aby używać właściwej kolekcji.
@@ -169,7 +175,13 @@ def execute_deduplication(
     - Usuwa wektory zarówno po kluczu dokładnym, jak i prefiksowo (dla uciętych kluczy KV).
     - Chroni hermes:* przed kasowaniem prefiksowym.
     - Zwraca DedupResult(kv_deleted, vectors_deleted).
+
+    V330-A (F-17): ciężkie importy src są lazy — tryb plan-only i odmowa pod
+    daemonem nie wymagają ładowania silnika. Wywołanie wymaga wcześniejszego
+    probe'a locka (main robi refuse_if_daemon_active przy --apply).
     """
+    from atlas_memory.substrate.kv_wal import VerifiedKVStore
+    from atlas_memory.substrate.vector_index import USearchVectorStore, load_vector_backend
     kv = VerifiedKVStore(db_path=str(db_path))
     v_store = None
     if qdrant_path is not None:
@@ -178,14 +190,14 @@ def execute_deduplication(
             raise FileNotFoundError(f"Qdrant directory not found at {qp}")
         try:
             backend = load_vector_backend()
-            v_store = QdrantVectorStore(
+            v_store = USearchVectorStore(
                 collection_name=backend.collection,
                 dimension=backend.dimension,
                 path=str(qp),
             )
         except Exception as exc:
-            logger.error("Could not initialize QdrantVectorStore at %s: %s", qp, exc)
-            raise RuntimeError(f"Failed to initialize QdrantVectorStore at {qp}: {exc}") from exc
+            logger.error("Could not initialize USearchVectorStore at %s: %s", qp, exc)
+            raise RuntimeError(f"Failed to initialize USearchVectorStore at {qp}: {exc}") from exc
 
     kv_deleted = 0
     vectors_deleted = 0
@@ -227,12 +239,35 @@ def main() -> None:
     parser.add_argument("--db-path", type=str, default=str(DEFAULT_DB_PATH), help="Path to atlas.db")
     parser.add_argument("--qdrant-path", type=str, default=str(DEFAULT_QDRANT_PATH), help="Path to qdrant storage")
     parser.add_argument("--no-qdrant", action="store_true", help="Skip Qdrant vector deletion")
-    parser.add_argument("--apply", action="store_true", help="Execute deletions (default: dry-run)")
-    parser.add_argument("--dry-run", action="store_true", default=True, help="Dry-run preview mode (default)")
+    parser.add_argument(
+        "--apply",
+        action="store_true",
+        help="Execute deletions. V330-A: pod aktywnym daemonem ATLAS — ODMOWA (exit 2); jedynym "
+        "obejscie jest --offline-force.",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Kompatybilny alias: tryb plan-only jest domyślny (zero mutacji).",
+    )
+    parser.add_argument(
+        "--plan-out",
+        type=str,
+        default=None,
+        help="Opcjonalnie: zapis planu KEEP/DELETE do pliku JSON (zero mutacji).",
+    )
+    parser.add_argument(
+        "--offline-force",
+        action="store_true",
+        help="JEDYNE obejście odmowy przy aktywnym daemonie (świadome ryzyko operatora).",
+    )
     args = parser.parse_args()
 
-    # If --apply is explicitly specified, disable dry-run
+    # V330-A (F-17): --apply pod zywym daemonem = odmowa PRZED skanem i przed
+    # jakąkolwiek mutacją. Tryb plan-only (domyślny) jest read-only i dozwolony.
     is_apply = args.apply
+    if is_apply:
+        refuse_if_daemon_active("atlas_dedup_kv", offline_force=args.offline_force)
     db_file = Path(os.path.expanduser(args.db_path))
     if args.no_qdrant or not args.qdrant_path:
         qdrant_dir = None
@@ -261,9 +296,14 @@ def main() -> None:
 
     print("-" * 80)
 
+    if args.plan_out:
+        with open(args.plan_out, "w", encoding="utf-8") as f:
+            json.dump({"plan": plan, "total_deletes": total_deletes}, f, ensure_ascii=False, indent=2)
+        print(f"Plan zapisany: {args.plan_out} (zero mutacji)")
+
     if not is_apply:
-        print("💡 MODE: DRY-RUN (no changes made to database).")
-        print("   To execute deletions, pass `--apply`.")
+        print("💡 MODE: plan-only (Domyślne V330-A) — ZERO mutacji, odczyt-only.")
+        print("   To execute deletions, pass `--apply` (requires daemon NOT running).")
         print("=" * 80)
         sys.exit(0)
 

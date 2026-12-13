@@ -30,7 +30,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from atlas_memory.ipc.uds_client import send_uds_request_sync  # noqa: E402
+from atlas_memory.runtime.ipc_client import send_uds_request_sync
 
 # Prefiksy/klucze, których NIGDY nie dotykamy (fakty użytkownika + systemowe).
 KEEP_PREFIXES = (

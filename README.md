@@ -7,13 +7,13 @@
 # 🧠 ATLAS: Active Topological Latent Agent Store
 ### Hardware-Accelerated Cognitive Memory Orchestration Layer for LLM Agents
 
-[![Python](https://img.shields.io/badge/python-3.11%2B_%7C_engine_3.14-3776AB?logo=python&logoColor=white)](./pyproject.toml)
+[![Python](https://img.shields.io/badge/python-3.14_%3C3.15-3776AB?logo=python&logoColor=white)](./pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![Security Policy](https://img.shields.io/badge/security-policy-blue)](./SECURITY.md)
-[![Tests: Passing (Semantic Gate)](https://img.shields.io/badge/tests-Passing%20(Semantic%20Gate)-success)](./tests)
-[![Benchmarks: 53/53 Passed](https://img.shields.io/badge/benchmarks-53%2F53%20Passed-purple)](./tests/benchmark)
-[![Status: Production Ready](https://img.shields.io/badge/status-production_ready-brightgreen)]()
-[![Version: 3.0.0](https://img.shields.io/badge/version-3.0.0-blue)]()
+[![Tests: 584 Passed (Local Suite)](https://img.shields.io/badge/tests-584%20Passed%20(Local%20Suite)-success)](./tests)
+[![AST Purity: 16 Rules (0 Violations)](https://img.shields.io/badge/AST%20Purity-16%20Rules%20(0%20Violations)-purple)](./scripts/ast_purity.py)
+[![Architecture: 6-Ring DAG](https://img.shields.io/badge/architecture-6--Ring%20DAG-informational)](./src/atlas_memory)
+[![Version: 4.0.0](https://img.shields.io/badge/version-4.0.0-blue)](./CHANGELOG.md)
 
 </div>
 
@@ -34,7 +34,7 @@ Modern AI agents built on top of state-of-the-art LLM APIs (DeepSeek, Claude 3.7
 
 ### The Solution: ATLAS as an Intelligent Cognitive Governor
 
-**ATLAS (Active Topological Latent Agent Store)** does not replace your operational database. Instead, it operates as a deterministic, hardware-accelerated **System-2 Cognitive Governor** positioned directly between the agent execution loop ([Hermes Agent](https://github.com/nousresearch/hermes-agent)) and physical storage engines (Mnemosyne SQLite, Kùzu Graph, Qdrant vectors):
+**ATLAS (Active Topological Latent Agent Store)** does not replace your operational database. Instead, it operates as a deterministic, hardware-accelerated **System-2 Cognitive Governor** positioned directly between the agent execution loop ([Hermes Agent](https://github.com/nousresearch/hermes-agent)) and physical storage engines (Mnemosyne SQLite, LadybugDB Graph Lakehouse, Qdrant vectors):
 
 ```
 ┌───────────────────────────────────────────────────────────────────────────────────────────┐
@@ -93,16 +93,6 @@ To understand how ATLAS operates in production, consider the 5 core cognitive en
 
 ---
 
-## 🆕 What's New in V3.0
-
-V3.0 unifies the cognitive engine and the public release hygiene under a single versioning line. Engine-relevant additions that ship in this cut:
-
-- **V154 — Unified Thermodynamic & Latent-Causal Convergence (Filary I–V)**
-- **V155 — Neuro-Symbolic Ingest & Precision-CRDT Lattice**
-
-These are framework primitives only; no internal development workflow metadata is exposed.
-
----
 
 ## 🏛️ Two-Runtime System Architecture
 
@@ -110,7 +100,7 @@ To guarantee zero dependency conflicts between heavy C++/Rust/SIMD libraries and
 
 ```mermaid
 graph LR
-    subgraph Host["HERMES AGENT RUNTIME (Host)<br><i>Environment: ~/.hermes/venv/ (Python 3.11+)</i>"]
+    subgraph Host["HERMES AGENT RUNTIME (Host)<br><i>Environment: ~/.hermes/venv/ (Python 3.14)</i>"]
         direction TB
         H1["• Hermes Core CLI & Multi-Turn Loop"]
         H2["• Mnemosyne SQLite Store (~/.hermes/mnemosyne/data/)"]
@@ -164,8 +154,8 @@ flowchart TD
 | Lever | Module | Architectural Role & Measured Impact |
 |:---|:---|:---|
 | 🧠 **Retrieval Policy Gate** | `orchestrator.py` | **5.97 μs P50** decision latency. Prevents memory retrieval on non-factual turns, achieving **95% noise reduction**. |
-| 📦 **Epistemic Knapsack Packing** | `orchestrator.py` | Strict **≤1500 token budget** enforcement. Delivers **91.4% prompt token savings** using density-weighted knapsack optimization. |
-| 🔗 **Causal Dependency Graph** | `retro_causal_edge.py` | Structural Causal Models (SCM) with multi-hop what-if simulation, perturbation diffusion, and Critical Points of Failure (**CPoF**) detection. |
+| 📦 **Tensorized Retrieval Fuser** | `tensor_fuser.py` | Strict **≤1500 token budget** enforcement via single-matrix DBSF + JEPA surprise + CPoF damping + 0/1 Knapsack DP packing in **<0.5 ms**. |
+| 🔗 **Causal Topological Engine** | `retro_causal_edge.py` | Native C-Core `python-igraph` delegation for Structural Causal Models (SCM), subcomponent isolation, articulation points, and Critical Points of Failure (**CPoF**) in **<10 ms** (1k nodes). |
 | 🔒 **Encrypted Delta-CRDT Sync** | `sync/` | Multi-agent Delta-CRDT gossip with AES-256-GCM authenticated payloads and dynamic epistemic peer reputation scoring. |
 | 🛠️ **Autonomous Skill Compiler** | `skill_compiler.py` | Distills repeated successful execution traces into native `SKILL.md` bundles, verified against RCE by an **AST Safety Scanner**. |
 | 💤 **Procedural Sleep Baker** | `sleep_baker.py` | Asynchronously consolidates ephemeral working memories into structured Standard Operating Procedures (SOP) during idle cycles. |
@@ -178,8 +168,8 @@ ATLAS is evaluated across two distinct, complementary dimensions: **algorithmic 
 
 | Pillar | Scope | Dataset & Methodology | Status | Baseline Data |
 |---|---|---|:---:|---|
-| **① Synthetic Subsystems** | 15 core subsystem micro-benchmarks | In-memory synthetic vectors, graph BFS & crypto | ✅ 15/15 PASS | `benchmark_baseline.json` (private) |
-| **② Real DB Empirical** | Head-to-Head vs Pure Mnemosyne | WAL-consolidated snapshot of live DB (2,849 records, 240 queries) | ✅ Measured | `docs/baselines/` (private) |
+| **① Synthetic Subsystems** | Core subsystem contracts & kernels | In-memory synthetic vectors, graph BFS & crypto | Verified in local & CI suites | — |
+| **② Real DB Empirical** | Head-to-Head vs Pure Mnemosyne | Snapshot evaluation harness (historical V3 baseline) | Historical baseline | Out-of-band / archived |
 
 ---
 
@@ -205,13 +195,13 @@ ATLAS is evaluated across two distinct, complementary dimensions: **algorithmic 
 | 14 | **AVX-512 SIMD Quantization Scan** | **0.018 ms** *(18 μs)* | < 10 ms | NumPy float32 Cosine: 4.5–12.0 ms (1k vecs) | 🗜️ **250× faster SIMD scan** (1.47M vecs/sec) |
 | 15 | **Skill Compilation + AST Scan** | **1.277 ms** | < 50 ms | LLM skill generation: 3,000–8,000 ms | 🛠️ **Deterministic `SKILL.md` + AST safety in 1.28 ms** |
 
-*Run via:* `pixi run benchmark` or `pytest tests/benchmark/test_benchmark_subsystems.py -v`
+*Run via:* `pixi run benchmark:beam` or `pixi run benchmark:head2head`
 
 ---
 
-### Pillar ② — Real DB Empirical Head-to-Head (2,849 Live Records)
+### Pillar ② — Historical Real DB Empirical Head-to-Head (V3.0 Reference Snapshot)
 
-Empirical evaluation executed directly on a live, WAL-consolidated snapshot of production memory (`~/.hermes/mnemosyne/data/mnemosyne.db`).
+Empirical evaluation executed offline against a WAL-consolidated snapshot of a local memory database (2,849 records across 7 tables).
 
 #### Dataset Composition (2,849 Live SQLite Records Across 7 Tables)
 
@@ -252,9 +242,9 @@ Empirical evaluation executed directly on a live, WAL-consolidated snapshot of p
 
 ATLAS is designed with a **Two-Runtime Isolated Architecture**:
 1. **Host Agent Runtime:** Runs inside standard [Hermes Agent](https://github.com/nousresearch/hermes-agent) (`~/.hermes/venv/`, Python 3.11+).
-2. **Cognitive Daemon Runtime:** Runs inside an isolated, high-performance [Pixi](https://pixi.sh) environment (Python 3.14 Free-Threaded No-GIL) containing JIT Numba fastmath kernels, Kùzu graph DB, and SIMD quantizers.
+2. **Cognitive Daemon Runtime:** Runs inside an isolated, high-performance [Pixi](https://pixi.sh) environment (Python 3.14) containing vectorized NumPy/Polars/PyArrow kernels, LadybugDB Graph Lakehouse, SimSIMD distance engine, BLAKE3 hashing, DuckDB OLAP, and C++23 `std::mdspan` kernels.
 
-Communication between the two environments occurs over an ultra-low latency Unix Domain Socket (`~/.hermes/atlas.sock`) in <15 μs.
+Communication between the two environments occurs over a low-latency Unix Domain Socket (`~/.hermes/atlas/atlas.sock`) in <15 μs.
 
 ---
 
@@ -263,7 +253,7 @@ Communication between the two environments occurs over an ultra-low latency Unix
 | Component | Requirement | Role & Purpose |
 |:---|:---|:---|
 | **OS** | Linux x86_64 (AVX-512 recommended) / macOS ARM64 / WSL2 | Host Operating System |
-| **Package Manager**| [Pixi](https://pixi.sh) (`curl -fsSL https://pixi.sh/install.sh \| bash`) | Deterministic C++/SIMD/No-GIL dependency isolation |
+| **Package Manager**| [Pixi](https://pixi.sh) (`curl -fsSL https://pixi.sh/install.sh \| bash`) | Deterministic C++/SIMD/Python 3.14 dependency isolation |
 | **Host Runtime** | [Hermes Agent](https://github.com/nousresearch/hermes-agent) (Python 3.11+) | Agent execution loop & CLI environment (`~/.hermes/venv/`) |
 
 ---
@@ -275,14 +265,14 @@ Communication between the two environments occurs over an ultra-low latency Unix
 git clone https://github.com/Dominik-Sidorczuk/ATLAS-Memory.git
 cd ATLAS-Memory
 
-# 2. Install isolated Python 3.14 No-GIL environment via Pixi
+# 2. Install isolated Python 3.14 environment via Pixi
 pixi install
 
-# 3. Run the full unit & integration test suite (Semantic Quality Gate)
+# 3. Run the fast unit & integration test suite (`not slow`)
 pixi run test
 
-# 4. Run the 53 deterministic performance benchmarks
-pixi run benchmark
+# 4. Run static hygiene, 16-rule AST purity, attribute-safety, and PII gates
+pixi run gate:static
 
 # 5. Verify repository health & structural integrity
 pixi run doctor
@@ -292,7 +282,7 @@ pixi run doctor
 
 ### Step 2: Start AtlasDaemon (UDS Micro-Sidecar)
 
-The daemon provides JSON-RPC 2.0 services over `~/.hermes/atlas.sock` and manages the verified SQLite ledger, Kùzu Cypher graph, and Qdrant vector store.
+The daemon provides JSON-RPC 2.0 services over `~/.hermes/atlas/atlas.sock` and manages the verified SQLite ledger, LadybugDB graph, and USearch vector store.
 
 ```bash
 # Option A: Run persistently in the background (Production)
@@ -560,42 +550,16 @@ else:
 ---
 
 ### 🍳 Recipe 3: Causal "What-If" Counterfactual Simulation
-Test what breaks across system dependencies before executing dangerous agent commands:
+Test what breaks across system dependencies before executing risky agent commands:
 
 ```python
-from atlas_memory.causal.retro_causal_edge import RetroCausalEngine
+from atlas_memory import RetroCausalEngine
 
 causal = RetroCausalEngine()
 
 # Simulate taking a database node offline
-impact = await causal.causal_what_if(target_node="primary_postgres_db", perturbation="offline", depth=3)
-
-print("Affected Services:", impact.get("affected_nodes"))
-print("Risk Severity Score:", impact.get("severity_score"))
-```
-
----
-
-### 🍳 Recipe 4: Multi-Agent Delta-CRDT State Synchronization
-Synchronize state across multiple independent agents using AES-256-GCM encrypted Gossip:
-
-```python
-from atlas_memory.sync.crdt import VectorClock, SyncDelta
-from atlas_memory.sync.crypto import SyncCrypto
-
-crypto = SyncCrypto.generate_key()
-
-# Agent A commits a state delta
-clock_a = VectorClock(clocks={"agent_alpha": 1})
-delta = SyncDelta(source_node="agent_alpha", vector_clock=clock_a, payload={"task": "deploy_complete"})
-
-# Encrypt and transmit over UDP gossip
-encrypted_packet = crypto.encrypt(delta.model_dump_json().encode())
-
-# Agent B receives, decrypts, and merges without locks
-received = SyncDelta.model_validate_json(crypto.decrypt(encrypted_packet).decode())
-clock_b = VectorClock(clocks={"agent_beta": 1}).merge(received.vector_clock)
-print("Converged Vector Clock:", clock_b.clocks)
+impact = causal.causal_what_if(target_node="primary_postgres_db", perturbation="offline", depth=3)
+print("Impact Report:", impact)
 ```
 
 
@@ -605,54 +569,47 @@ print("Converged Vector Clock:", clock_b.clocks)
 ATLAS-Memory/
 ├── 📄 pyproject.toml             # Pixi, Conda-forge, PyPI dependencies and task definitions
 ├── 📄 pixi.lock                  # 100% deterministic, frozen environment lockfile
-├── 📄 README.md                  # Main project documentation and benchmark overview
-├── 📄 ARCHITECTURE.md            # In-depth 9-section technical architectural specification
+├── 📄 CHANGELOG.md               # V4.0.0 architecture notes & migration guide
+├── 📄 README.md                  # Main project documentation
 ├── 📄 LICENSE                    # MIT License
 │
-├── 📂 docs/                      # Visual blueprints and safety documentation
-│   ├── 📂 assets/                # Diagrams and graphics (architecture, logo)
-│   └── 📄 safety.md              # Safety policy and threat model
+├── 📂 artifacts/                 # Offline SHA-256 artifact manifests (`models_manifest.json`)
+├── 📂 docs/                      # Visual assets & safety docs
 │
-├── 📂 scripts/                   # Tooling, diagnostic checks, and plugin installers
+├── 📂 scripts/                   # Tooling, DS/EDA observatory (`atlas_ds/`), static gates & installers
 │   ├── install-hermes-plugin.sh  # Atomic installer for Hermes Agent memory plugin
 │   ├── loop_doctor.py            # Diagnostic suite for repository health & structural integrity
-│   ├── atlas_memory_map_v3.py    # Interactive semantic memory map (HTML5 Canvas, PolDense-68M/BGE, Calinski-Harabasz, c-TF-IDF)
+│   ├── ast_purity.py             # 16-rule zero-bypass AST structural firewall
+│   ├── check_attr_safety.py      # Cross-file static AST attribute verifier
+│   ├── pii_gate.py               # PII and workstation-path scanner
+│   ├── atlas_ds_cli.py           # Unified Polars/Arrow/DuckDB DS & EDA pipeline
 │   └── run_head_to_head_benchmark.py # Reproducible empirical benchmark runner
 │
-├── 📂 src/atlas_memory/          # Core ATLAS Cognitive Engine (also accessible as ATLAS_memory)
-│   ├── cognitive/                # L1 Cognitive Domain Core (retrieval/ package [candidates, gate, models, pipeline, prefetch, render, score facade, strategies/ (Strategy Pattern, ScoringPipeline)], ConflictArbiter, EpistemicWritePath)
-│   ├── engine.py                 # HybridMemoryEngine (integrating L0–L3 memory stores)
-│   ├── orchestrator.py           # MemoryOrchestrator (Policy Gate, Knapsack, Epistemic Ranker)
-│   ├── hermes/                   # Hermes MemoryProvider adapter and session hooks
-│   ├── core/                     # Domain models, canonical protocols, linguistics, and central runtime config (Pydantic v2)
-│   ├── ipc/                      # Shared Unix Domain Socket transport and wire models
-│   ├── l0_dynamic/               # TTT fastmath adaptation kernels (NumPy/JIT)
-│   ├── l1_working/               # Working memory (HotKVBuffer, ArrowTrajectoryBuffer, JEPA)
-│   ├── l2_semantic/              # Kùzu Cypher Graph, Qdrant Vectors, VerifiedKVStore (SHA-256)
-│   ├── l3_procedural/            # SleepBaker, SkillCompiler, MemoryAuditor, DeclarativeConsolidator
-│   ├── causal/                   # RetroCausalEngine, Perturbation Diffusion, CPoF Detection
-│   ├── sync/                     # Delta-CRDT, Gossip Protocol, E2E Crypto, Peer Reputation
-│   └── server/                   # AtlasDaemon & RPC Controllers (controllers/ [dispatcher, memory, causal, sensing, sleep, sync])
+├── 📂 src/atlas_memory/          # 6-Ring DAG Core (spec -> math -> substrate -> cognition -> telemetry -> runtime)
+│   ├── spec/                     # Ring 0: Data models, typed bus, events, protocols, paths, constants, artifacts
+│   ├── math/                     # Ring 1: TTT, JEPA/Lie-JEPA, NOTEARS, pyAgrum OED, PPR, MCTS, Z3 SMT, C++23 bridge
+│   ├── substrate/                # Ring 2: Unified write path, ACID KV WAL, SHA-256 audit, LadybugDB graph, USearch, Lakehouse
+│   ├── cognition/                # Ring 3: HybridMemoryEngine, ingest, read/write pipelines, arbiter, active sensing, sleep, SOP baker
+│   ├── telemetry/                # Ring 4: UnifiedArrowRing, msgspec schemas, streaming pipeline, boot verifier
+│   └── runtime/                  # Ring 5: AtlasDaemon UDS server, BootDAG, JSON-RPC 2.0, Hermes plugin & tools, C++23 loader
 │
-└── 📂 tests/                     # Verified Test Suite (100% PASS, Semantic Quality Gate)
-    ├── 📂 unit/                  # Unit tests covering all cognitive layers and algorithms
-    ├── 📂 integration/           # UDS IPC, Hermes plugin, and import integrity tests
-    └── 📂 benchmark/             # 15 Subsystem metrics, Real DB empirical, and Head-to-Head tests
+└── 📂 tests/                     # Hermetic Unit, Integration, and Bus Contract Test Suite (`91` test files)
 ```
 
 ---
 
 ## 🛠️ Developer CLI Tasks (Pixi)
 
-All maintenance, diagnostic, and benchmarking workflows are pre-configured in `pyproject.toml`:
+All maintenance, diagnostic, and verification workflows are configured in `pyproject.toml`:
 
 ```bash
-pixi run test         # Run the full test suite (~60 seconds)
-pixi run benchmark    # Execute the 53 Real DB and Subsystem performance benchmarks
-pixi run doctor       # Run repository health diagnostic
+pixi run test         # Run fast unit & integration suite (-m 'not slow')
+pixi run test:slow    # Run slow E2E contract tests (-m 'slow')
+pixi run gate:static  # Run Ruff, 16-rule AST Purity, Attr-Safety AST, and PII Gate
+pixi run ds           # Run offline read-only DS/EDA telemetry & substrate pipeline
+pixi run doctor       # Run repository health diagnostic (local mode)
+pixi run doctor:ci    # Run public repository health diagnostic
 pixi run doctor:fix   # Clean bytecode artifacts and verify structure
-pixi run cost         # Estimate token consumption and rate limit profiles
-pixi run ruff check . # Static code analysis and linting
 ```
 
 ---

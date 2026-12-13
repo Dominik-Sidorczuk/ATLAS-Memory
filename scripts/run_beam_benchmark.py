@@ -37,14 +37,14 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
-from atlas_memory.hermes.atlas_provider import AtlasMemoryProvider
-from atlas_memory.orchestrator import MemoryOrchestrator
+from atlas_memory.cognition.write_pipeline import MemoryOrchestrator
+from atlas_memory.runtime.hermes_plugin import AtlasMemoryProvider
 
 logger = logging.getLogger("beam_benchmark")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BASELINES_DIR = REPO_ROOT / "docs" / "baselines"
-DEFAULT_OMNIROUTE_URL = os.environ.get("ATLAS_OMNIRUTE_URL", "http://localhost:20128/v1").rstrip("/") + "/chat/completions"
+DEFAULT_OMNIROUTE_URL = os.environ.get("ATLAS_OMNIRUTE_URL", os.environ.get("ATLAS_OMNIROUTE_URL", "http://127.0.0.1:9999/v1")).rstrip("/") + "/chat/completions"
 DEFAULT_MODEL = os.environ.get("ATLAS_MODEL", "omniroute/default-model")
 
 # -----------------------------------------------------------------------------
@@ -209,7 +209,7 @@ class BeamEvaluator:
         self.provider_mode = provider_mode
         self.api_key = get_hermes_api_key()
         self.orchestrator = MemoryOrchestrator()
-        
+
         if provider_mode == "mnemosyne_pure":
             from mnemosyne_hermes import MnemosyneMemoryProvider
             self.provider = MnemosyneMemoryProvider()
@@ -313,7 +313,7 @@ Output your evaluation in strict valid JSON format:
                 wait_t = 10.0 * (attempt + 1)
                 logger.warning("evaluate_judge attempt %d failed: %s (sleeping %.1fs)", attempt + 1, exc, wait_t)
                 time.sleep(wait_t)
-        
+
         if not content and last_exc:
             raise last_exc
 
@@ -342,7 +342,7 @@ Output your evaluation in strict valid JSON format:
 
         # 1. Format ingested memory context
         context_str = "\n".join(context_turns)
-        
+
         # 2. Prefetch via chosen provider
         recalled_context = self.provider.prefetch(query)
 
@@ -393,14 +393,14 @@ Output your evaluation in strict valid JSON format:
             res = self.evaluate_sample(sample)
             score = res["judge_score"]
             results.append(res)
-            
+
             if ability not in ability_counts:
                 ability_counts[ability] = []
             ability_counts[ability].append(score)
-            
+
             status = "✅ PASS" if score == 1 else "❌ FAIL"
             print(f"{status} (Score: {score})")
-            
+
             # Pacing delay between questions
             time.sleep(1.5)
 
@@ -503,7 +503,7 @@ def main() -> None:
     print("-" * 85)
     print(f"{'Code':<6} {'Ability Name':<28} {'ATLAS (Gemini 3.7)':<20} {'Mnemosyne Pure (Gemini 3.7)':<20}")
     print("-" * 85)
-    
+
     for s in CURATED_BEAM_SAMPLES:
         ab = s["ability"]
         name = s["ability_name"]
