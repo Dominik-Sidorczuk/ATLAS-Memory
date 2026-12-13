@@ -156,6 +156,10 @@ calibrate = "python scripts/build_retrieval_calibration.py"
 [tool.pixi.dependencies]
 python = ">=3.14,<3.15"
 cxx-compiler = "*"
+# C++23 kernels (#include <mdspan> in math/cpp23/stiefel_manifold.hpp) need a libstdc++
+# that ships std::mdspan — GCC 16+. GCC 15.x (conda-forge 15.3.0 and Ubuntu 15.2) lacks the
+# header, which silently disabled the whole native SIMD/SoA path on CI.
+gxx_linux-64 = ">=16"
 pydantic = ">=2.6.0"
 numpy = ">=1.26.0"
 scipy = ">=1.12.0"
